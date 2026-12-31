@@ -1,0 +1,46 @@
+name: watch
+on:
+  schedule:
+    # 日本時間 8・11・13・16・19・22時の7分（UTCで指定）
+    - cron: "7 2,4,7,10,13,23 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 送信も保存もせず、読めるかだけ試す
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency:
+  group: watch
+  cancel-in-progress: false
+jobs:
+  watch:
+    # 定時実行は、リポジトリの変数 WATCH_ENABLED を true にするまで動かない
+    if: ${{ github.event_name == 'workflow_dispatch' || vars.WATCH_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ONEPIECE_WATCH_HOME: ${{ github.workspace }}/state
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+      - name: 試し読み
+        if: ${{ inputs.dry_run }}
+        run: python3 watch.py --dry-run
+      - name: 見張り
+        if: ${{ !inputs.dry_run }}
+        env:
+          LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
+          LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
+        run: python3 watch.py
+      - name: 記録を保存
+        # 一部しか送れなかった時も、残りを次回送るために保存する
+        if: ${{ always() && !inputs.dry_run }}
+        run: |
+          git add state/state.json
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore: update watch state"
+          git push
