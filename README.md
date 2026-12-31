@@ -9,7 +9,14 @@
 - 公式のお知らせ、インサイドのワンピースカードの記事
 - 情報元を3回続けて読めない時と、直った時
 
-## 使い方
+## 動いている場所
+GitHub Actions（`.github/workflows/watch.yml`）で日本時間 8・11・13・16・19・22時の7分ごろに動く。Macが眠っていても動く。
+
+- 一時停止：リポジトリの変数 `WATCH_ENABLED` を `false` にする
+- LINEのトークンを変えた時：`scripts/setup_page.py` で設定し、`scripts/set_cloud_secrets.sh` で登録する。その後 `scripts/setup_mac.sh --stop` でMac側を止める
+- **Macとクラウドを同時に動かさない**（通知が二重になる）
+
+## Macで使う時
 - LINEを設定して始める：`python3 scripts/setup_page.py` を動かして http://127.0.0.1:8597/ を開く
 - プログラムを更新する：`scripts/setup_mac.sh`（テスト通知で1通使う）
 - 止める：`scripts/setup_mac.sh --stop`
@@ -19,5 +26,5 @@
 LINEのトークンと記録は `~/Library/Application Support/onepiece-card-watch/` に置き、このフォルダには入れません。
 
 ## 限界
-- Macが眠っている間は動かず、起きた後にまとめて1回動きます。RSSは約1日分しか載らないので、長く止めると記事を逃します。
+- GitHubの混雑で実行が遅れたり、まれに抜けたりする。RSSは約1日分しか載らないので、長く止まると記事を逃す。
 - 他店の抽選は対象外です。
