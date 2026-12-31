@@ -420,6 +420,7 @@ def main():
             print("\n\n".join(messages) or "送る内容はありません")
             return 0
         state["outbox"].extend(messages)
+        state["last_checked"] = today.isoformat()   # 毎日1回は記録が変わり、クラウドの定時実行が休止されない
         save_state(path, state)
         try:
             flush(state, lambda b, k: send_line(account, b, k), lambda s: save_state(path, s))

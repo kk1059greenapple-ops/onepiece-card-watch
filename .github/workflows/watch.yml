@@ -9,6 +9,10 @@ on:
         description: 送信も保存もせず、読めるかだけ試す
         type: boolean
         default: false
+      test_line:
+        description: 先にLINEへテスト通知を1通送る
+        type: boolean
+        default: false
 permissions:
   contents: write
 concurrency:
@@ -28,6 +32,12 @@ jobs:
       - name: 試し読み
         if: ${{ inputs.dry_run }}
         run: python3 watch.py --dry-run
+      - name: LINEのテスト
+        if: ${{ inputs.test_line }}
+        env:
+          LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
+          LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
+        run: python3 watch.py --test
       - name: 見張り
         if: ${{ !inputs.dry_run }}
         env:
