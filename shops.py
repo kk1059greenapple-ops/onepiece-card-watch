@@ -193,8 +193,9 @@ def main():
     value, changed, bad = update(fetch, old, now, options.force)
     if changed:
         sets = [{"cards": shop["cards"]} for shop in value["shops"].values()]
-        value["colors"], value["series_done"], value["colors_at"] = read_colors(fetch, old, sets, now)
-        value["at"] = now
+        art = dict(old.get("art", {}))
+        value["colors"], value["series_done"], value["colors_at"] = read_colors(fetch, old, sets, now, art)
+        value["at"], value["art"] = now, art
         options.out.mkdir(parents=True, exist_ok=True)
         replace(target, lock(value, key))
         replace(options.out / "meta.json", json.dumps({"at": now}).encode())

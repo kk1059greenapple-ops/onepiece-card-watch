@@ -90,6 +90,23 @@ class Prices(unittest.TestCase):
         self.assertEqual(past["a"][0][0], "2027-01-05")
         self.assertEqual(prices.track(past, {}, {}, "2027-08-01"), {})
 
+    def test_art_list(self):
+        def box(name, rarity, place):
+            return (f'<dl class="modalCol" id="{name}"><div class="infoCol"><span>{name[:8]}</span> | <span>{rarity}</span> | <span>L</span></div>'
+                    f'<div class="getInfo"><h3>入手情報</h3>{place}<a>カードリスト</a><a>商品情報</a></div></dl>')
+        art = {}
+        prices.add_art(art, box("OP01-001_p4", "SPカード", "新時代【OP-05】") + box("OP01-001", "L", "ROMANCE【OP-01】"))
+        prices.add_art(art, box("OP01-001_r2", "L", "再録【PRB-01】") + box("OP01-001_p10", "L", "ジャンプ付録") + box("OP01-001_p2", "L", "ROMANCE【OP-01】") + box("OP01-001", "L", "ROMANCE【OP-01】"))
+        self.assertEqual(art, {"OP01-001": [["", 0, "op01"], ["p2", 0, "op01"], ["p10", 0, "ジャンプ付録"], ["r2", 0, "prb01"], ["p4", 1, "op05"]]})
+
+    def test_art_is_collected_once(self):
+        sets = [{"cards": [["1", "OP01-001", "", "x", 1, "", None]]}]
+        old = {"colors": {"OP01-001": "赤/緑"}, "series_done": ["550101", "550102"], "colors_at": NOW}
+        prices.read_colors(self.fetch(), old, sets, NOW, {})
+        self.assertEqual(len(self.urls), 2)     # まだ絵柄が無いので全部読む
+        prices.read_colors(self.fetch(), old, sets, NOW, {"OP01-001": [["", 0, "op01"]]})
+        self.assertEqual(self.urls, [])
+
     def test_lock_and_unlock(self):
         data = prices.lock({"名前": [1, None]}, KEY)
         self.assertNotIn("名前".encode(), data)

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { test } from 'node:test'
-import { cards, kindOf, lastMove, moves, packs, pictureUrl, search, stockText, unlock, when } from '../docs/prices.js'
+import { cards, kindOf, lastMove, moves, packs, pictureUrl, search, spot, stockText, unlock, when } from '../docs/prices.js'
 
 const KEY = 'ab'.repeat(32), AT = '2027-01-02T07:10+09:00'
 const yuyu = {
@@ -81,6 +81,23 @@ test('パックで絞れる', () => {
   const sp = cards(cloud([['o1', 'OP13-028', 'SP', 'シャンクス', '', 1, null, '', '', 'op13']], [f('OP13-028', 'SR', 'シャンクス', 2, 'スペシャルカード')]))
   assert.deepEqual([sp.length, sp[0].packs], [1, ['op01']])
   assert.equal(pictureUrl('OP17-119'), 'https://www.onepiece-cardgame.com/cardlist/?freewords=OP17-119')
+})
+test('公式ページの何番目の絵柄か', () => {
+  const art = { 'OP01-001': [['', 0, 'op01'], ['p1', 0, 'op01'], ['p2', 0, 'op01'], ['p3', 0, 'op02'], ['p5', 0, 'プレミアムカードコレクション 25周年エディション'], ['r1', 0, 'op02'], ['p4', 1, 'op05']] }
+  const at = (rows, title) => { const d = cloud([], rows); d.art = art; const x = cards(d).find((v) => v.name.includes(title)); return x.place && [x.place.at, x.place.sure] }
+  const in2 = (row, set) => { row[9] = set; return row }
+  assert.deepEqual(at([f('OP01-001', 'L', 'ゾロ', 1)], 'ゾロ'), [[0], true])
+  const two = [f('OP01-001', 'L', 'ゾロ', 1, 'パラレル'), f('OP01-001', 'L', 'ゾロ', 9, 'スーパーパラレル・コミック背景')]
+  assert.deepEqual([at(two, '(パラレル)'), at(two, 'スーパー')], [[[1], false], [[2], false]])
+  // 公式より多くの種類を売っている店があれば、候補だけを出す
+  assert.deepEqual(at([...two, f('OP01-001', 'L', 'ゾロ', 9, 'ゴールドスーパーパラレル')], '(パラレル)'), [[1, 2], false])
+  assert.deepEqual(at([in2(f('OP01-001', 'L', 'ゾロ', 1, 'スペシャルカード'), 'op05')], 'SP'), [[6], true])
+  assert.deepEqual(at([in2(f('OP01-001', 'L', 'ゾロ', 1), 'op02')], 'ゾロ'), [[5], true]) // 再録の通常版
+  assert.deepEqual(at([in2(f('OP01-001', 'L', 'ゾロ', 1, 'パラレル'), 'op02')], 'パラレル'), [[3], true])
+  assert.deepEqual(at([in2(f('OP01-001', 'L', 'ゾロ', 1, '限定収録・コミック背景・25周年エディション'), 'gss')], '25周年'), [[4], true])
+  assert.equal(at([in2(f('OP01-001', 'L', 'ゾロ', 1, 'スタンダードバトル'), 'pretc')], 'バトル'), null)
+  assert.equal(at([f('OP01-001', 'L', 'ゾロ', 1, 'アジア版・パラレル')], 'アジア'), null)
+  assert.deepEqual([0, 2, 3, 7].map(spot), ['1段目の左', '1段目の右', '2段目の左', '3段目の真ん中'])
 })
 test('見せ方', () => {
   assert.deepEqual(all.map((x) => stockText(x.offers[0])), ['在庫あり', '売切', '残り2', ''])

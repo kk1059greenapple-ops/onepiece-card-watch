@@ -17,6 +17,7 @@
 header{position:sticky;top:0;background:var(--bg);padding:calc(env(safe-area-inset-top) + 12px) 16px 10px;border-bottom:1px solid var(--line);z-index:1}
 input{width:100%;font-size:18px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
 #pack{width:100%;min-height:44px;margin-top:10px;padding:8px 10px}.pic{display:inline-flex;align-items:center;min-height:32px;color:var(--ink);font-size:14px}
+.pos{display:flex;align-items:center;gap:10px;font-size:14px;margin:2px 0 4px}.map{display:grid;grid-template-columns:repeat(3,9px);gap:3px;flex:none}.map i{height:12px;border:1px solid var(--sub);border-radius:2px}.map i.on{background:var(--ink);border-color:var(--ink)}
 .row{display:flex;gap:6px;margin-top:10px}.row button{flex:1;min-height:40px;padding:0;font-size:15px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
 .row button[aria-pressed=true]{background:var(--on);color:var(--onink);border-color:var(--on)}
 .bar{display:flex;justify-content:space-between;align-items:center;margin-top:8px;color:var(--sub);font-size:14px}select{font-size:16px;padding:6px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
@@ -43,7 +44,7 @@ details{margin-top:6px}summary{min-height:32px;display:flex;align-items:center;c
 </header>
 <main><p id="note">価格を読んでいます…</p><ul id="list"></ul><button id="more" hidden>もっと見る</button></main>
 <script type="module">
-import { COLORS, SHOPS, cards, lastMove, moves, packs, pictureUrl, search, stockText, unlock, when, yen } from './prices.js'
+import { COLORS, SHOPS, cards, lastMove, moves, packs, pictureUrl, search, spot, stockText, unlock, when, yen } from './prices.js'
 const BASE = 'https://raw.githubusercontent.com/kk1059greenapple-ops/onepiece-card-watch/'
 // クラウドの2店と、Macが読む遊々亭。別々に置いてあり、片方だけでも使える
 const DATA = new URLSearchParams(location.search).get('data') === 'local' ? ['./local/cloud.bin', './local/prices.bin'] : [`${BASE}prices-cloud/prices.bin`, `${BASE}prices/prices.bin`]
@@ -100,6 +101,13 @@ function item(x) {
     const a = el('a', 'pic', '絵柄を見る（公式サイト）↗')
     a.href = pictureUrl(x.no); a.target = '_blank'; a.rel = 'noopener noreferrer'
     li.append(a)
+    if (x.place) {
+      const { at, total, sure } = x.place, box = el('div', 'pos'), map = el('div', 'map')
+      map.setAttribute('aria-hidden', 'true')
+      for (let i = 0; i < total; i++) map.append(el('i', at.includes(i) ? 'on' : ''))
+      const text = total === 1 ? '絵柄は1種類だけ' : at.length > 1 ? `${total}枚のうち ${at.map((i) => i + 1).join('・')}番目のどれか` : `${sure ? '' : 'たぶん '}${spot(at[0])}（${total}枚中${at[0] + 1}番目）`
+      box.append(map, el('span', '', text)); li.append(box)
+    }
   }
   const moved = x.offers.flatMap((r) => ['buy', 'sell'].filter((n) => r[n] !== null && moves(r, n).changes.length).map((n) => [r, n]))
   if (moved.length) {

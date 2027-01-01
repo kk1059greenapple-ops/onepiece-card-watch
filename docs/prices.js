@@ -96,8 +96,53 @@ export function cards(...all) {
     if (once && !odd && !far) add(list)
     else list.forEach((r) => add([r]))
   }
+  // 1つの店が、同じ番号・同じ弾で何種類のパラレルを売っているか（公式の絵柄より多い時は、位置を言い切らない）
+  const art = Object.assign({}, ...all.map((d) => d.art)), sold = new Map(), names = new Map()
+  const where = (x, r) => `${x.no}|${x.packs[0]}|${r.shop}`, fancy = (r) => /パラレル/.test(r.note) && !/PSA|鉛筆|スペシャルカード/.test(r.note) && r.rarity !== 'SP'
+  for (const x of out) for (const r of x.offers) if (x.no && fancy(r)) {
+    sold.set(where(x, r), (sold.get(where(x, r)) ?? 0) + 1)
+    if (r.shop !== 'otachu') { const k = `${x.no}|${x.packs[0]}`; names.set(k, (names.get(k) ?? new Set()).add(r.kind || r.note)) }
+  }
+  for (const x of out) x.place = x.no ? place(x, art[x.no], Math.max(0, ...['fullahead', 'yuyutei'].map((shop) => sold.get(where(x, { shop })) ?? 0)), names.get(`${x.no}|${x.packs[0]}`)?.size) : null
   return out
 }
+
+const PACK = /^(op|eb|prb|st)\d+$/, PLAIN = /^(PSA\d+鑑定済み|未開封|開封済み?|限定収録|(OP|ST|EB|PRB)-\d+)$/
+const GENERAL = /^(パラレル|特別パラレル版?|コミック背景|プロモ|限定|プロモーションカード)$/
+
+/**
+ * 公式カードリストで番号を検索した時の、何番目の絵柄か。art は [[絵柄の記号（通常版は空、p＝別の絵柄、r＝再録）, SPなら1, 弾か入手方法]]（公式の並び順）。
+ * 戻り値：{ at: [0から数えた位置], total, sure }。sure でない時は「たぶん」。分からなければ null。
+ */
+export function place(x, art, versions = 0, names = 0) {
+  if (!art) return null
+  const all = art.map((r, i) => ({ n: r[0], sp: r[1] === 1, from: r[2], i })), total = all.length
+  const named = x.offers.filter((r) => r.shop !== 'otachu'), r = named[0] ?? x.offers[0], pack = x.packs[0]
+  const done = (list, sure = true) => (list.length && list.length <= 3 && (list.length < total || total === 1) ? { at: list.map((v) => v.i), total, sure: sure && list.length === 1 } : null)
+  const parts = r.note.split('・').filter((p) => p && !PLAIN.test(p)), kind = kindOf(r.shop, r.rarity, parts.join('・'))
+  const other = /asia|アジア|中国|english|英語/i.test(`${r.title} ${r.note}`)
+  // プロモや海外版は、公式の「入手情報」に同じ言葉があるものだけ
+  if (!PACK.test(pack) || other) {
+    if (/^P-/.test(x.no) && kind === 'base' && !parts.length) return done(all.filter((v) => v.n === ''))
+    const words = parts.filter((p) => !GENERAL.test(p)).map(fold).filter((p) => p.length >= 5)
+    return done(all.filter((v) => !PACK.test(v.from) && words.some((w) => fold(v.from).includes(w) || w.includes(fold(v.from)))))
+  }
+  if (!named.length) { // おたちゅう。だけ：弾が分からないので、言い切るのは通常版だけ
+    if (kind === 'base') return done(all.filter((v) => v.n === ''))
+    if (kind === 'sp') return done(all.filter((v) => v.sp), false)
+    return kind ? done(all.filter((v) => !v.sp && v.n[0] === 'p' && v.from === pack), false) : null
+  }
+  const here = all.filter((v) => v.from === pack)
+  if (kind === 'sp' || /スペシャルカード/.test(r.note)) return done(here.filter((v) => v.sp))
+  if (kind === 'base') return done([(v) => v.n === '', (v) => v.n[0] === 'r', (v) => !v.sp].map((f) => here.filter(f)).find((l) => l.length) ?? [])
+  const art2 = /パラレル|描き下ろし/.test(r.note) ? here.filter((v) => !v.sp && v.n[0] === 'p') : here.filter((v) => !v.sp)
+  // 同じ弾にパラレルとスーパーパラレルが1枚ずつの時、公式はパラレルを先に並べている（8種類を目で確認、2027-01-01）
+  if (art2.length === 2 && names <= 2 && (kind === 'para' || kind === 'super')) return done([art2[kind === 'para' ? 0 : 1]], false)
+  return done(art2, versions <= art2.length)
+}
+
+/** 「1段目の右」。スマホの公式ページは3列に並ぶ。 */
+export const spot = (i) => `${Math.floor(i / 3) + 1}段目の${['左', '真ん中', '右'][i % 3]}`
 
 const daysAgo = (at, n) => new Date(Date.parse(at.slice(0, 10)) - n * 864e5).toISOString().slice(0, 10)
 

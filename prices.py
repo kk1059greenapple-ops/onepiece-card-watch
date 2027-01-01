@@ -98,6 +98,30 @@ def parse_colors(page):
     return found
 
 
+def parse_art(page):
+    """公式カードリスト -> {カード番号: [[絵柄の記号（通常版は空、p2＝別の絵柄、r1＝再録）, SPなら1, 弾の記号か入手方法]]}"""
+    found = {}
+    for box in page.split('class="modalCol"')[1:]:
+        name = re.match(r'\s*id="([A-Z]+\d*-\d+)(?:_([a-z]+\d+))?"', box)
+        rarity = re.search(r'class="infoCol">\s*<span>[^<]*</span>[^<]*<span>([^<]*)</span>', box)
+        info = re.search(r'class="getInfo">(.*?)</div>', box, re.S)
+        if not (name and rarity and info):
+            continue
+        place = re.sub(r"^入手情報\s*|\s*カードリスト.*$", "", clean(info.group(1)))
+        code = re.search(r"【([A-Z]+)-?(\d+)】", place)
+        row = [name.group(2) or "", int("SP" in rarity.group(1)), (code.group(1) + code.group(2)).lower() if code else place]
+        if row not in found.setdefault(name.group(1), []):
+            found[name.group(1)].append(row)
+    return found
+
+
+def add_art(art, page):
+    for no, rows in parse_art(page).items():
+        marks = {row[0] for row in rows}
+        art[no] = sorted([row for row in art.get(no, []) if row[0] not in marks] + rows,
+                         key=lambda row: (row[1], row[0][:1], int(row[0][1:] or 0)))   # 公式の検索結果と同じ順
+
+
 def merge(sell, buy):
     """販売と買取を1枚ずつ組にする -> [[店内番号, カード番号, レアリティ, 名前, 売値, 在庫, 買取]]"""
     cards = []
@@ -179,23 +203,34 @@ def read_shop(fetch, old, now):
     return sets, fails
 
 
-def read_colors(fetch, old, sets, now):
-    """色の分からないカード番号がある時だけ、公式のカードリストで足りない弾を読む。"""
+def read_colors(fetch, old, sets, now, art=None):
+    """色の分からないカード番号がある時だけ、公式のカードリストで足りない弾を読む。
+
+    art に辞書を渡すと、絵柄の一覧もそこへ集める（まだ1つも無い時は、全部の弾を読む）。
+    """
     colors, done = dict(old.get("colors", {})), set(old.get("series_done", []))
+    first = art is not None and not art
+    if first:
+        done = set()
     unknown = {c[1] for s in sets for c in s["cards"] if c[1] and c[1] not in colors}
     last = old.get("colors_at")
-    if not unknown or (last and datetime.fromisoformat(now) - datetime.fromisoformat(last) < timedelta(days=OFFICIAL_DAYS)):
+    if not first and (not unknown or (last and datetime.fromisoformat(now) - datetime.fromisoformat(last) < timedelta(days=OFFICIAL_DAYS))):
         return colors, sorted(done), last
     prefixes = {n.split("-")[0] for n in unknown}
     try:
         page = fetch(OFFICIAL.format("550101"))
         colors.update(parse_colors(page))
+        if art is not None:
+            add_art(art, page)
         done.add("550101")
         for code, label in parse_series(page):
             codes = {c.replace("-", "") for c in re.findall(r"[A-Z]+-?\d+", label)}
             if code == "550101" or (code in done and not codes & prefixes and not re.search("プロモ|限定", label)):
                 continue
-            found = parse_colors(fetch(OFFICIAL.format(code)))
+            text = fetch(OFFICIAL.format(code))
+            found = parse_colors(text)
+            if art is not None:
+                add_art(art, text)
             colors.update(found)
             if found:
                 done.add(code)
