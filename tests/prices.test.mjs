@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { test } from 'node:test'
-import { cards, fold, kindOf, lastMove, moves, packs, pictureUrl, search, spot, stockText, unlock, when } from '../docs/prices.js'
+import { cards, fold, keepNumber, kindOf, lastMove, moves, numberChoices, packs, pictureUrl, search, spot, stockText, unlock, when } from '../docs/prices.js'
 
 const KEY = 'ab'.repeat(32), AT = '2027-01-02T07:10+09:00'
 const yuyu = {
@@ -116,4 +116,17 @@ test('番号は、いろいろな書き方で探せる', () => {
   for (const q of ['op1-25', 'op01 25', 'OP01-025', 'op1 025', '1-25']) assert.equal(at(q), 'OP01-025', q)
   for (const [q, want] of [['op1', 'OP01-001 OP01-025'], ['op17', 'EB04-061 OP17-011 OP17-119'], ['OP-17', 'EB04-061 OP17-011 OP17-119'], ['op171', 'OP17-119'], ['op170', 'OP17-011'], ['op17-0', 'OP17-011'],
     ['op17-', 'EB04-061 OP17-011 OP17-119'], ['25', 'OP01-025 OP10-025'], ['st1-1', 'ST01-001'], ['eb4-7', 'EB04-007'], ['prb1', 'PRB01-001'], ['p-29', 'P-029'], ['p29', 'P-029'], ['P029', 'P-029'], ['25th', 'EB04-061'], ['op17 黒', 'EB04-061'], ['op99', '']]) assert.equal(at(q), want, q)
+})
+
+test('番号は選択肢からも選べる', () => {
+  const c = (no, name, ...packs) => ({ no, name, packs, color: '赤', key: fold(`${no} ${name}`), buy: 1, sell: 1 })
+  const list = [c('OP17-119', 'ロキ(パラレル)', 'op17'), c('OP17-119', 'ロキ', 'op18'), c('OP17-119', 'ロキ', 'op17'), c('OP17-002', 'エース', 'op17'), c('EB04-007', 'ゾロ(SP)', 'op17'), c('OP05-119', 'ルフィ', 'op05'), c('P-029', 'ナミ', 'promo'), c('', 'ドン!!カード', 'don')]
+  const any = numberChoices(list), op17 = numberChoices(list, 'op17'), at = (...a) => search(list, '', [], 'no', ...a).map((x) => x.no)
+  assert.deepEqual(any, [{ label: '', list: [['002', '002番'], ['007', '007番'], ['029', '029番'], ['119', '119番']] }])
+  assert.deepEqual(op17, [{ label: 'この弾の番号', list: [['OP17-002', 'OP17-002 エース'], ['OP17-119', 'OP17-119 ロキ']] }, { label: 'ほかの番号（SPなど）', list: [['EB04-007', 'EB04-007 ゾロ']] }])
+  assert.deepEqual(numberChoices(list, 'promo')[0].list, [['P-029', 'P-029 ナミ']])
+  assert.deepEqual(numberChoices(list, 'don'), [])
+  assert.deepEqual(at('', '119'), ['OP05-119', 'OP17-119', 'OP17-119', 'OP17-119'])
+  assert.deepEqual(at('op17', 'OP17-119'), ['OP17-119', 'OP17-119', 'OP17-119']) // 別のパックの同じ番号も出す
+  assert.deepEqual([keepNumber('119', op17), keepNumber('OP17-119', any), keepNumber('OP17-002', numberChoices(list, 'op05')), keepNumber('', any), keepNumber('119', [])], ['OP17-119', '119', '', '', ''])
 })
