@@ -280,5 +280,44 @@
  },
  "fails": {},
  "outbox": [],
- "last_checked": "2027-01-01"
+ "last_checked": "2027-01-01",
+ "news": [
+  {
+   "title": "「ONE PIECEカードゲーム BASE SHOPリミテッドカードコレクション vol.2」12月11日(金)発売！",
+   "date": "2026-12-24",
+   "url": "https://www.onepiece-cardgame.com/products/cardcollection-baseshop02.html"
+  },
+  {
+   "title": "「ONE PIECEカードゲーム BASE SHOPリミテッドカードスリーブ-Brand Assort vol.02-」12月11日(金)発売！",
+   "date": "2026-12-24",
+   "url": "https://www.onepiece-cardgame.com/products/sleeve048.html"
+  },
+  {
+   "title": "「総合ルール Ver.1.2.2」を公開しました。",
+   "date": "2026-12-24",
+   "url": "https://www.onepiece-cardgame.com/pdf/rule_comprehensive.pdf?20261224"
+  },
+  {
+   "title": "「BANDAI CARD GAMES 基本フロアルール Ver.3.0.0」を公開しました。",
+   "date": "2026-12-24",
+   "url": "https://dcd.sc/bcg8"
+  },
+  {
+   "title": "「ブースターパック 神の支配 4 pack set【OP-18】」商品情報を公開！",
+   "date": "2026-12-22",
+   "url": "https://www.onepiece-cardgame.com/products/op18-4pack.html"
+  },
+  {
+   "title": "「スタートデッキ 砂漠の王女と海賊たち【ST-37】」収録パラレルカードをチェック！",
+   "date": "2026-12-18",
+   "url": "https://www.onepiece-cardgame.com/cardlist/?series=550037"
+  },
+  {
+   "title": "「スタートデッキ バロックワークス【ST-38】」収録パラレルカードをチェック！",
+   "date": "2026-12-18",
+   "url": "https://www.onepiece-cardgame.com/cardlist/?series=550038"
+  }
+ ],
+ "checked_at": "2027-01-01T21:46+09:00",
+ "notices": []
 }
