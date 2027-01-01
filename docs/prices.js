@@ -45,14 +45,14 @@ export function kindOf(shop, rarity, note) {
 function rows(data) {
   if (data.v === 2) {
     return Object.entries(data.shops).flatMap(([shop, s]) => s.cards.map(([id, no, rarity, title, note, buy, sell, stock, date, setId]) => ({
-      shop, no, rarity, title, note, buy, sell, stock, at: s.at, date, setId, set: data.names[setId] ?? setId.toUpperCase(),
+      shop, no, rarity, title, note, buy, sell, stock, at: s.at, since: s.since ?? s.at, past: s.past?.[shop === 'otachu' ? [no, rarity, title, note].join('|') : id] ?? [], date, setId, set: data.names[setId] ?? setId.toUpperCase(),
       url: shop === 'otachu' ? 'https://otachu-akiba.com/1gocard/buying_price/onepiececard/' : `https://fullahead-onepiece-cardgame.com/shopdetail/${id.padStart(12, '0')}/`,
     })))
   }
   return data.sets.flatMap((s) => s.cards.map(([id, no, rarity, name, sell, stock, buy]) => {
     const notes = no ? [...name.matchAll(/[(（]([^()（）]*)[)）]/g)].map((m) => m[1]) : []
     return {
-      shop: 'yuyutei', no, rarity, title: no ? name.replace(/[(（][^()（）]*[)）]/g, '').trim() || name : name, note: notes.join('・'), buy, sell, stock, at: s.at, date: '', setId: s.id,
+      shop: 'yuyutei', no, rarity, title: no ? name.replace(/[(（][^()（）]*[)）]/g, '').trim() || name : name, note: notes.join('・'), buy, sell, stock, at: s.at, since: data.since ?? data.at, past: data.past?.[`${s.id}/${id}`] ?? [], date: '', setId: s.id,
       set: s.id.startsWith('promo') ? `プロモ ${s.name}` : s.name, url: `https://yuyu-tei.jp/${sell === null ? 'buy' : 'sell'}/opc/card/${s.id}/${id}`,
     }
   }))
@@ -86,6 +86,30 @@ export function cards(...all) {
     else list.forEach((r) => add([r]))
   }
   return out
+}
+
+const daysAgo = (at, n) => new Date(Date.parse(at.slice(0, 10)) - n * 864e5).toISOString().slice(0, 10)
+
+/**
+ * 1つの店の買取（buy）か売値（sell）の、1か月の値動き。無ければ null は「その時は載っていなかった」。
+ * 戻り値：from＝見ている期間の最初の日、changes＝[{ day, from, to }]（古い順）
+ */
+export function moves(r, field) {
+  const i = field === 'buy' ? 1 : 2, first = daysAgo(r.at, 31), start = r.since.slice(0, 10)
+  const steps = r.past.map((p, n) => ({ day: p[0], from: p[i], to: n + 1 < r.past.length ? r.past[n + 1][i] : r[field] }))
+  const changes = []
+  for (const s of steps.filter((x) => x.day >= first)) {
+    const last = changes.at(-1)
+    if (last?.day === s.day) last.to = s.to // 同じ日に2回変わったら1つにまとめる
+    else changes.push({ ...s })
+  }
+  return { from: start > first ? start : first, changes: changes.filter((c) => c.from !== c.to) }
+}
+
+/** 前回との差：{ diff, day }。変わっていないか、比べられない時は null。 */
+export function lastMove(r, field) {
+  const c = moves(r, field).changes.at(-1)
+  return c && c.from !== null && c.to !== null ? { diff: c.to - c.from, day: c.day } : null
 }
 
 export const SORTS = {

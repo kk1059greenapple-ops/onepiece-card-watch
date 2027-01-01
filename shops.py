@@ -16,7 +16,7 @@ import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from prices import DUE_HOURS, JST, MAX_FAILS, Fetcher, Refused, clean, lock, normal, read_colors, read_key, replace, unlock
+from prices import DUE_HOURS, JST, MAX_FAILS, Fetcher, Refused, clean, lock, normal, read_colors, read_key, replace, track, unlock
 
 OTACHU = "https://otachu-akiba.com/1gocard/buying_price/onepiececard/"
 FULLAHEAD = "https://fullahead-onepiece-cardgame.com/shopbrand/{}/page{}/recommend/"
@@ -28,7 +28,7 @@ PAGE_SIZE = 48
 
 def parse_otachu(page, today):
     """買取表 -> [[id, 番号, 種類の記号, 名前, 補足, 買取, 売値, 在庫, 更新日, 弾]]"""
-    cards, section = [], ""
+    cards, section, seen = [], "", set()
     for part in re.finditer(r"<h[234][^>]*>(.*?)</h[234]>|<td class=\"column-1\">(.*?)</td>\s*"
                             r"<td class=\"column-2\">(.*?)</td>\s*<td class=\"column-3\">(.*?)</td>", page, re.S):
         if part.group(1) is not None:
@@ -46,8 +46,11 @@ def parse_otachu(page, today):
         if day:
             month, number = int(day.group(1)), int(day.group(2))
             date = f"{today.year - ((month, number) > (today.month, today.day))}-{month:02}-{number:02}"
-        cards.append([f"o{len(cards)}", no, code, words[0], " ".join(rest).strip("（）() "), int(price), None, "", date,
-                      no.split("-")[0].lower() if no else section])
+        card = [no, code, words[0], " ".join(rest).strip("（）() "), int(price), None, "", date,
+                no.split("-")[0].lower() if no else section]
+        if tuple(card[:5]) not in seen:   # 同じカードが別の見出しにもう一度載っていることがある
+            seen.add(tuple(card[:5]))
+            cards.append([f"o{len(cards)}", *card])
     return cards
 
 
@@ -139,6 +142,16 @@ DUE = {"otachu": 10}          # 1ページだけなので朝と夕方に読む�
 SHOPS = {"otachu": read_otachu, "fullahead": read_fullahead}
 
 
+def values(shop, cards):
+    """値動きを追うための目印 -> (買取, 売値)。同じ目印のカードが2枚あって見分けられないものは追わない。"""
+    found, twice = {}, set()
+    for c in cards:
+        key = "|".join(c[1:5]) if shop == "otachu" else c[0]
+        twice |= {key} & found.keys()
+        found[key] = (c[5], c[6])
+    return {key: value for key, value in found.items() if key not in twice}
+
+
 def since(then, now):
     return datetime.fromisoformat(now) - datetime.fromisoformat(then) if then else timedelta(days=999)
 
@@ -161,10 +174,11 @@ def update(fetch, old, now, force=False):
             bad = True
             print(f"{shop}: 読めませんでした（{type(error).__name__}: {error if isinstance(error, ValueError) else ''}）", file=sys.stderr)
             continue
-        shops[shop], changed = {"at": now, "cards": cards}, True
+        past = track(had.get("past", {}), values(shop, had.get("cards", [])), values(shop, cards), now[:10])
+        shops[shop], changed = {"at": now, "since": had.get("since") or had.get("at") or now, "cards": cards, "past": past}, True
         names.update(menu)
         stops.pop(shop, None)
-        print(f"{shop}: カード{len(cards)} 番号あり{sum(bool(c[1]) for c in cards)} 読めない弾{' '.join(fails) or 'なし'}")
+        print(f"{shop}: カード{len(cards)} 番号あり{sum(bool(c[1]) for c in cards)} 今日変わった{sum(rows[-1][0] == now[:10] for rows in past.values())} 読めない弾{' '.join(fails) or 'なし'}")
     return {**old, "v": 2, "shops": shops, "stops": stops, "names": names}, changed, bad
 
 

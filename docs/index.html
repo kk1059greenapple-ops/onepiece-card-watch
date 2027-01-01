@@ -25,6 +25,10 @@ li{padding:12px 0;border-bottom:1px solid var(--line)}
 .p{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:6px;font-variant-numeric:tabular-nums}.p>div>span{font-size:12px;color:var(--sub)}
 .p a{display:block;padding:3px 0;color:inherit;text-decoration:none}.p a b{display:block;font-size:17px;line-height:1.3;font-weight:600}.p a small{color:var(--sub);font-size:12px}
 .p a:nth-of-type(1) b{font-size:20px;font-weight:700}.b a:nth-of-type(1) b{color:var(--buy)}
+.p a .m{display:block;color:var(--ink);font-size:13px;font-weight:600}
+details{margin-top:6px}summary{min-height:32px;display:flex;align-items:center;color:var(--sub);font-size:14px;cursor:pointer}summary::before{content:"▸";margin-right:6px}details[open] summary::before{content:"▾"}
+.g{padding:6px 0 10px;font-size:13px}.g svg{display:block;width:100%;height:52px;margin:4px 0;overflow:visible}.g path{fill:none;stroke:var(--sub);stroke-width:2;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.g .ax{display:flex;justify-content:space-between;color:var(--sub);font-size:12px}.g table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}.g td{padding:2px 0}.g td:last-child{text-align:right}
 #note{color:var(--sub);padding:20px 0;white-space:pre-line}#more{width:100%;padding:12px;margin-top:12px;font-size:16px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
 :focus-visible{outline:2px solid var(--buy);outline-offset:2px}[hidden]{display:none!important}
 </style>
@@ -37,7 +41,7 @@ li{padding:12px 0;border-bottom:1px solid var(--line)}
 </header>
 <main><p id="note">価格を読んでいます…</p><ul id="list"></ul><button id="more" hidden>もっと見る</button></main>
 <script type="module">
-import { COLORS, SHOPS, cards, search, stockText, unlock, when, yen } from './prices.js'
+import { COLORS, SHOPS, cards, lastMove, moves, search, stockText, unlock, when, yen } from './prices.js'
 const BASE = 'https://raw.githubusercontent.com/kk1059greenapple-ops/onepiece-card-watch/'
 // クラウドの2店と、Macが読む遊々亭。別々に置いてあり、片方だけでも使える
 const DATA = new URLSearchParams(location.search).get('data') === 'local' ? ['./local/cloud.bin', './local/prices.bin'] : [`${BASE}prices-cloud/prices.bin`, `${BASE}prices/prices.bin`]
@@ -55,14 +59,46 @@ function prices(x, name, cls, label) {
     const a = el('a'), age = r.date || r.at
     a.href = r.url; a.target = '_blank'; a.rel = 'noopener noreferrer'
     a.append(el('b', '', yen(r[name])), el('small', '', [SHOPS[r.shop], name === 'buy' ? day(age) : stockText(r)].filter(Boolean).join('・')))
+    const m = lastMove(r, name)
+    if (m) a.append(el('span', 'm', `${m.diff > 0 ? '▲' : '▼'}${yen(Math.abs(m.diff))}（${day(m.day)}）`))
     box.append(a)
   }
+  return box
+}
+const SVG = 'http://www.w3.org/2000/svg', money = (n) => (n === null ? 'なし' : yen(n))
+/** 1店分の値動き：階段の線（載っていない間は切れる）と、変わった日の一覧。 */
+function chart(r, name) {
+  const { from, changes } = moves(r, name), box = el('div', 'g')
+  if (!changes.length) return null
+  const t = (d) => Date.parse(d.slice(0, 10)), a = t(from), z = Math.max(t(r.at), a + 864e5), all = [changes[0].from, ...changes.map((c) => c.to)]
+  const seen = all.filter((v) => v !== null), low = Math.min(...seen), high = Math.max(...seen)
+  const x = (d) => ((t(d) - a) / (z - a)) * 300, y = (v) => (high === low ? 24 : 46 - ((v - low) / (high - low)) * 40)
+  let d = '', at = 0
+  all.forEach((v, i) => {
+    const end = i < changes.length ? Math.max(0, x(changes[i].day)) : 300
+    if (v !== null) d += `${i && all[i - 1] !== null ? 'L' : 'M'}${at} ${y(v)}H${end}`
+    at = end
+  })
+  const svg = document.createElementNS(SVG, 'svg'), path = document.createElementNS(SVG, 'path')
+  svg.setAttribute('viewBox', '0 0 300 52'); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('aria-hidden', 'true')
+  path.setAttribute('d', d); svg.append(path)
+  const ends = el('div', 'ax'), table = el('table')
+  ends.append(el('span', '', day(from)), el('span', '', `安い時 ${yen(low)}・高い時 ${yen(high)}`), el('span', '', day(r.at)))
+  for (const c of [...changes].reverse()) { const tr = el('tr'); tr.append(el('td', '', day(c.day)), el('td', '', `${money(c.from)} → ${money(c.to)}`)); table.append(tr) }
+  box.append(el('div', '', `${SHOPS[r.shop]}の${name === 'buy' ? '買取' : '売値'}`), svg, ends, table)
   return box
 }
 function item(x) {
   const li = el('li'), p = el('div', 'p'), note = x.offers.length === 1 && x.offers[0].shop === 'otachu' && x.offers[0].note
   p.append(prices(x, 'buy', 'b', '買取'), prices(x, 'sell', '', '売値'))
   li.append(el('div', 'n', x.name), el('div', 's', [...new Set([x.no, x.rarity, x.color, x.set, note && !x.name.includes(note) && note].filter(Boolean))].join('・')), p)
+  const open = () => x.offers.flatMap((r) => ['buy', 'sell'].filter((n) => r[n] !== null).map((n) => chart(r, n))).filter(Boolean)
+  if (x.offers.some((r) => ['buy', 'sell'].some((n) => r[n] !== null && moves(r, n).changes.length))) {
+    const more = el('details')
+    more.append(el('summary', '', '1か月の値動き'))
+    more.addEventListener('toggle', () => { if (more.open && more.children.length === 1) more.append(...open()) })
+    li.append(more)
+  }
   return li
 }
 function draw() {
@@ -71,7 +107,7 @@ function draw() {
   const asked = $('q').value.trim() || chosen.size
   $('count').textContent = asked ? `${found.length}件` : `${all.length.toLocaleString()}枚から検索`
   $('note').hidden = found.length > 0
-  $('note').textContent = asked ? '見つかりませんでした。名前の一部や番号だけでも探せます。' : `${times}${old ? '\n（通信できないので、前に読んだ価格です）' : ''}\n\n買取は美品の目安で、日付はその店が価格を決めた日か、読んだ日です。同じカードと確かめられないものは、店ごとに別々に出ます。\n価格を押すと、お店のページを開きます。`
+  $('note').textContent = asked ? '見つかりませんでした。名前の一部や番号だけでも探せます。' : `${times}${old ? '\n（通信できないので、前に読んだ価格です）' : ''}\n\n買取は美品の目安で、日付はその店が価格を決めた日か、読んだ日です。同じカードと確かめられないものは、店ごとに別々に出ます。\n▲▼は前回の価格との差と、変わった日です。値動きは記録を始めた2027年1月1日からたまります。\n価格を押すと、お店のページを開きます。`
 }
 function run() { if (!all.length) return; shown = STEP; found = search(all, $('q').value, [...chosen], $('sort').value); draw(); }
 

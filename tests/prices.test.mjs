@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { test } from 'node:test'
-import { cards, kindOf, search, stockText, unlock, when } from '../docs/prices.js'
+import { cards, kindOf, lastMove, moves, search, stockText, unlock, when } from '../docs/prices.js'
 
 const KEY = 'ab'.repeat(32), AT = '2027-01-02T07:10+09:00'
 const yuyu = {
@@ -52,6 +52,18 @@ test('確かでないものは組にしない', () => {
 test('店ごとの種類の書き方', () => {
   assert.deepEqual([['otachu', 'SECP', ''], ['otachu', 'P', ''], ['otachu', 'フラシ', ''], ['fullahead', 'SR', 'スーパーパラレル・コミック背景'], ['fullahead', 'R', 'レア仕様'], ['yuyutei', 'P-L', 'パラレル・スーパーパラレル'], ['yuyutei', 'SP', 'パラレル'], ['yuyutei', 'P', '25周年エディション'], ['yuyutei', 'P-SR', '']].map((a) => kindOf(...a)),
     ['para', '', '', 'super', '', 'super', 'sp', '', ''])
+})
+test('前回との差と1か月の値動き', () => {
+  const d = cloud([o('OP01-001', 'L', 'ゾロ', 800)], [f('OP01-001', 'L', 'ゾロ', 900)])
+  Object.assign(d.shops.otachu, { at: '2027-02-10T07:00+09:00', since: '2027-01-01T22:00+09:00', past: { 'OP01-001|L|ゾロ|': [['2027-01-05', 1, null], ['2027-01-20', 500, null], ['2027-02-01', 600, null], ['2027-02-01', 700, null]] } })
+  const r = cards(d)[0].offers.find((x) => x.shop === 'otachu')
+  assert.deepEqual(moves(r, 'buy'), { from: '2027-01-10', changes: [{ day: '2027-01-20', from: 500, to: 600 }, { day: '2027-02-01', from: 600, to: 800 }] })
+  assert.deepEqual(lastMove(r, 'buy'), { diff: 200, day: '2027-02-01' })
+  assert.deepEqual([lastMove(r, 'sell'), moves(r, 'sell').changes], [null, []])
+  // 売値だけが変わった時は、買取の変化にしない。載っていなかった時は差を出さない
+  const y = structuredClone(yuyu); y.past = { 'op01/1': [['2027-01-02', 50, 200]], 'op01/2': [['2027-01-02', null, null]] }
+  const [a, b] = cards(y).map((x) => x.offers[0])
+  assert.deepEqual([lastMove(a, 'buy'), lastMove(a, 'sell').diff, lastMove(b, 'buy'), moves(b, 'buy').changes.length], [null, 100, null, 1])
 })
 test('見せ方', () => {
   assert.deepEqual(all.map((x) => stockText(x.offers[0])), ['在庫あり', '売切', '残り2', ''])

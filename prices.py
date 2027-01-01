@@ -108,6 +108,29 @@ def merge(sell, buy):
     return cards
 
 
+KEEP_DAYS = 31
+
+
+def track(past, before, after, day):
+    """値段が変わった時だけ記録する。past は {目印: [[変わった日, それまでの買取, それまでの売値]]}。
+
+    before・after は {目印: (買取, 売値)}。表から消えた時も記録し、また載った時は「なし」から変わったことにする。
+    """
+    found = {key: list(rows) for key, rows in past.items()}
+    for key in before.keys() | after.keys():
+        if key in before and before[key] != after.get(key):
+            found.setdefault(key, []).append([day, *before[key]])
+        elif key not in before and key in found:
+            found[key].append([day, None, None])
+    oldest = (datetime.fromisoformat(day) - timedelta(days=KEEP_DAYS)).date().isoformat()
+    kept = {key: [row for row in rows if row[0] >= oldest] for key, rows in found.items()}
+    return {key: kept[key] for key in sorted(kept) if kept[key]}
+
+
+def values(sets):
+    return {f"{s['id']}/{c[0]}": (c[6], c[4]) for s in sets for c in s["cards"]}
+
+
 # ---------- 取得 ----------
 
 class Fetcher:
@@ -273,12 +296,15 @@ def main():
     if count < sum(len(s["cards"]) for s in old.get("sets", [])) * 0.7:
         sys.exit("カードの数が前回より大きく減ったので保存しませんでした")
     colors, done, colors_at = read_colors(fetch, old, sets, now)
-    value = {"v": 1, "at": now, "sets": sets, "colors": colors, "series_done": done, "colors_at": colors_at}
+    value = {"v": 1, "at": now, "sets": sets, "colors": colors, "series_done": done, "colors_at": colors_at,
+             "since": old.get("since") or old.get("at") or now,
+             "past": track(old.get("past", {}), values(old.get("sets", [])), values(sets), now[:10])}
     replace(target, lock(value, key))
     replace(options.out / "meta.json", json.dumps({"at": now}).encode())
     buys = sum(c[6] is not None for s in sets for c in s["cards"])
     plain = sum(bool(c[1]) and c[1] not in colors for s in sets for c in s["cards"])
-    print(f"{now} 弾{len(sets)} カード{count} 買取あり{buys} 色が不明{plain} 読めない弾{' '.join(fails) or 'なし'} {target.stat().st_size // 1024}KB")
+    changed = sum(rows[-1][0] == now[:10] for rows in value["past"].values())
+    print(f"{now} 弾{len(sets)} カード{count} 買取あり{buys} 今日変わった{changed} 色が不明{plain} 読めない弾{' '.join(fails) or 'なし'} {target.stat().st_size // 1024}KB")
     return 0
 
 

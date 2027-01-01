@@ -78,6 +78,18 @@ class Prices(unittest.TestCase):
         prices.read_colors(self.fetch(), {"colors": {"OP01-001": "赤", "P-999": "青"}}, sets, LATER)
         self.assertEqual(self.urls, [])
 
+    def test_track_records_only_changes(self):
+        past = prices.track({}, {}, {"a": (100, 300), "b": (None, 50)}, "2027-01-01")
+        self.assertEqual(past, {})
+        past = prices.track(past, {"a": (100, 300), "b": (None, 50)}, {"a": (150, 300), "b": (None, 50)}, "2027-01-02")
+        self.assertEqual(past, {"a": [["2027-01-02", 100, 300]]})
+        past = prices.track(past, {"a": (150, 300)}, {}, "2027-01-05")            # 表から消えた
+        past = prices.track(past, {}, {"a": (200, 300), "c": (1, 1)}, "2027-01-07")  # また載った
+        self.assertEqual(past, {"a": [["2027-01-02", 100, 300], ["2027-01-05", 150, 300], ["2027-01-07", None, None]]})
+        past = prices.track(past, {"a": (200, 300)}, {"a": (200, 300)}, "2027-02-03")  # 31日より前は消す
+        self.assertEqual(past["a"][0][0], "2027-01-05")
+        self.assertEqual(prices.track(past, {}, {}, "2027-04-01"), {})
+
     def test_lock_and_unlock(self):
         data = prices.lock({"名前": [1, None]}, KEY)
         self.assertNotIn("名前".encode(), data)

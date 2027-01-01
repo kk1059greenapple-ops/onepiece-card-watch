@@ -42,6 +42,21 @@ class Shops(unittest.TestCase):
             ["o1", "P-001", "P", "ルフィ", "", 50, None, "", "2027-01-01", "p"],
             ["o2", "", "", "金枠/ナミ&ロビン", "", 900, None, "", "2027-01-01", "ドンカード"]])
 
+    def test_same_row_twice_is_one_card(self):
+        same = row("ロー<br>ST24-004-SP<br>（Mii）", "500", "12/8")
+        cards = shops.parse_otachu(same + "<h3>SP</h3>" + same + row("ロー<br>ST24-004-SP<br>（Mii）", "900", "12/8"), datetime(2027, 1, 1))
+        self.assertEqual([c[5] for c in cards], [500, 900])
+        self.assertEqual(shops.values("otachu", cards), {})   # どちらか分からないので値動きは追わない
+
+    def test_history_is_kept_per_shop(self):
+        price = [100]
+        fake = {"otachu": lambda fetch, had, now: ([["o0", "OP01-001", "L", "ゾロ", "", price[0], None, "", "", "op01"]], {}, [])}
+        with unittest.mock.patch.object(shops, "SHOPS", fake):
+            value = shops.update(None, {}, NOW)[0]
+            price[0] = 300
+            value = shops.update(None, value, NEXT)[0]["shops"]["otachu"]
+        self.assertEqual((value["since"], value["past"]), (NOW, {"OP01-001|L|ゾロ|": [["2027-01-02", 100, None]]}))
+
     def test_fullahead(self):
         page = shelf(product(7, "【スーパーパラレル】OP17-022 シャンクス SR【コミック背景】", "138,000", SOLD),
                      product(8, "OP01-001 ロロノア・ゾロ L", "50", LEFT), product(9, "ドン!!カード(黒背景)", "80", "</span>"))
@@ -73,7 +88,7 @@ class Shops(unittest.TestCase):
         def refuse(fetch, had, now):
             calls.append("refuse")
             raise prices.Refused("HTTP 403")
-        good = lambda fetch, had, now: ([["1", "OP01-001"]], {"op01": "x"}, [])
+        good = lambda fetch, had, now: ([["1", "OP01-001", "L", "ゾロ", "", None, 50, "1", "", "op01"]], {"op01": "x"}, [])
         with unittest.mock.patch.object(shops, "SHOPS", {"a": refuse, "b": good}):
             value, changed, bad = shops.update(None, {}, NOW)
             self.assertEqual((list(value["shops"]), value["stops"], changed, bad), (["b"], {"a": NOW}, True, True))
