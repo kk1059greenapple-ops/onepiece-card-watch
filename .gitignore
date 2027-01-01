@@ -3,3 +3,6 @@ __pycache__/
 line.json
 state/*
 !state/state.json
+docs/local/
+.DS_Store
+price_key.txt
