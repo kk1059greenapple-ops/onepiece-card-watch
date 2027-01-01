@@ -34,6 +34,22 @@ const cardList = (title: string, list: Card[]): List => ({
   label: (i) => `買${bare(list[i].buy)} 売${bare(list[i].sell)}  ${list[i].name} ${list[i].no}`,
 })
 
+/** 番号で選ぶ：10番ごとに分け、番号を頭に出す。その弾以外の番号（SPなど）は最後にまとめる。 */
+function numberList(title: string, list: Card[], pack: string): List {
+  const head = `${pack.toUpperCase()}-`, sorted = [...list].sort((a, b) => a.no.localeCompare(b.no) || (b.buy ?? 0) - (a.buy ?? 0))
+  const tens = new Map<number, Card[]>()
+  for (const x of sorted) {
+    const k = x.no.startsWith(head) ? Math.floor((+x.no.slice(head.length) - 1) / 10) : Infinity
+    tens.set(k, [...(tens.get(k) ?? []), x])
+  }
+  const rows = [...tens].sort((a, b) => a[0] - b[0]), three = (n: number) => String(n).padStart(3, '0')
+  const name = (k: number) => (k === Infinity ? 'ほかの番号' : `${head}${three(k * 10 + 1)}〜${three(k * 10 + 10)}`)
+  return {
+    title: `${title} 番号`, size: rows.length, at: 0, label: (i) => `${name(rows[i][0])}  ${rows[i][1].length}枚`,
+    open: (i) => ({ ...cardList(name(rows[i][0]), rows[i][1]), label: (j) => { const x = rows[i][1][j]; return `${x.no || '番号なし'}  買${bare(x.buy)} 売${bare(x.sell)}  ${x.name}` } }),
+  }
+}
+
 export class PriceView {
   private cards: Card[] | null = null
   private at = 0
@@ -118,15 +134,18 @@ export class PriceView {
   }
 
   private packList(all: Card[], g: { label: string; packs: [string, string][] }): List {
-    return { title: g.label, size: g.packs.length, at: 0, label: (i) => g.packs[i][1], open: (i) => this.colorList(search(all, '', [], 'buy', g.packs[i][0]), g.packs[i][1]) }
+    return { title: g.label, size: g.packs.length, at: 0, label: (i) => g.packs[i][1], open: (i) => this.colorList(search(all, '', [], 'buy', g.packs[i][0]), g.packs[i][1], g.packs[i][0]) }
   }
 
-  private colorList(list: Card[], name: string): List {
+  private colorList(list: Card[], name: string, pack: string): List {
     const colors = COLORS.map((c) => [c, list.filter((x) => x.color.includes(c))] as const).filter(([, l]) => l.length)
-    if (colors.length < 2) return cardList(name, list)
+    if (colors.length < 2) colors.length = 0
+    const byNo = /\d/.test(pack) ? 1 : 0 // 番号で選べるのは、OP17 のような弾だけ
+    if (!colors.length && !byNo) return cardList(name, list)
     return {
-      title: name, size: colors.length + 1, at: 0, label: (i) => (i ? `${colors[i - 1][0]}  ${colors[i - 1][1].length}枚` : `すべての色  ${list.length}枚`),
-      open: (i) => (i ? cardList(`${colors[i - 1][0]} ${name}`, colors[i - 1][1]) : cardList(name, list)),
+      title: name, size: colors.length + 1 + byNo, at: 0,
+      label: (i) => (i === 0 ? `すべて  ${list.length}枚` : i <= byNo ? '番号で選ぶ' : `${colors[i - 1 - byNo][0]}  ${colors[i - 1 - byNo][1].length}枚`),
+      open: (i) => (i === 0 ? cardList(name, list) : i <= byNo ? numberList(name, list, pack) : cardList(`${colors[i - 1 - byNo][0]} ${name}`, colors[i - 1 - byNo][1])),
     }
   }
 

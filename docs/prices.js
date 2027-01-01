@@ -194,11 +194,36 @@ export function packs(all) {
 /** 公式カードリストで、その番号の絵柄を全部見るページ。画像は転載できないので、公式のページを開く。 */
 export const pictureUrl = (no) => `https://www.onepiece-cardgame.com/cardlist/?freewords=${encodeURIComponent(no)}`
 
+// 番号の書き方：OP17-119・op17 119・op17119・OP-17・op1-25・17-119・17 119・P-29・119。0 は省いてよい
+const SET_NO = /(?<![A-Z])(OP|ST|EB|PRB)[\s-]*(?:(\d\d)(\d{1,3})(?!\d)|(\d{1,2})(?:-(\d{1,3})(?!\d)|\s[\s-]*(\d{1,3})(?=\s|$)|(?!\d)))/g
+const PROMO_NO = /(?<![A-Z])P[\s-]*(\d{1,3})(?!\d)/g
+const BARE_NO = /(?<!\S)(?:(\d\d)(\d{3})|(?:(\d{1,2})(?:-|\s+))?(\d{1,3}))(?=\s|$)/g
+const two = (n) => n && n.padStart(2, '0')
+
+/** 文字の中の番号を抜き出す。返すのは、条件（番号の前・後ろ）の一覧と、残りの文字。 */
+function numbers(text) {
+  const found = [], take = (set, no, loose = false) => { found.push({ set, no, loose }); return ' ' }
+  const rest = text.normalize('NFKC').toUpperCase().replace(/(?<=[A-Z\d\s])[ー‐‑–—―−~]+(?=\s*\d)/g, '-')
+    .replace(SET_NO, (_, kind, a, b, c, d, e) => take(kind + two(a ?? c), b ?? d ?? e, b !== undefined && b.length < 3))
+    .replace(PROMO_NO, (_, no) => take('P', no))
+    .replace(BARE_NO, (_, a, b, c, d) => take(two(a ?? c), b ?? d))
+  return { found, rest }
+}
+
+/** 番号の条件に合うか。弾だけの時は、その弾に入っている別の番号のカード（SPなど）と、名前や説明にその弾が出るカードも含める。 */
+function fits(x, { set, no, loose }) {
+  const [head, tail] = x.no.split('-')
+  if (no === undefined) return head === set || x.packs.includes(set.toLowerCase()) || x.key.includes(set)
+  if (!tail || (set && (/^\d/.test(set) ? head.replace(/\D/g, '') : head) !== set)) return false
+  return loose || !+no ? tail.startsWith(no) : +tail === +no // 打っている途中（op171、op01-0）は前から合うもの
+}
+
 /** 空白で区切った言葉を全部含み、選んだ色を全部持つカード。「赤」「赤色」だけの言葉は色としても探す。 */
 export function search(all, text, colors = [], sort = 'buy', pack = '') {
-  const words = text.normalize('NFKC').split(/\s+/).filter(Boolean).map((w) => ({ key: fold(w), color: COLORS.find((c) => w === c || w === `${c}色`) })).filter((w) => w.key)
-  if (!words.length && !colors.length && !pack) return []
-  return all.filter((x) => (!pack || x.packs.includes(pack)) && colors.every((c) => x.color.includes(c)) && words.every((w) => x.key.includes(w.key) || (w.color && x.color.includes(w.color)))).sort(SORTS[sort])
+  const { found, rest } = numbers(text)
+  const words = rest.split(/\s+/).filter(Boolean).map((w) => ({ key: fold(w), color: COLORS.find((c) => w === c || w === `${c}色`) })).filter((w) => w.key)
+  if (!found.length && !words.length && !colors.length && !pack) return []
+  return all.filter((x) => (!pack || x.packs.includes(pack)) && colors.every((c) => x.color.includes(c)) && found.every((n) => fits(x, n)) && words.every((w) => x.key.includes(w.key) || (w.color && x.color.includes(w.color)))).sort(SORTS[sort])
 }
 
 export const yen = (n) => `${n.toLocaleString('ja-JP')}円`

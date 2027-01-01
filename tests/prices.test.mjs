@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { test } from 'node:test'
-import { cards, kindOf, lastMove, moves, packs, pictureUrl, search, spot, stockText, unlock, when } from '../docs/prices.js'
+import { cards, fold, kindOf, lastMove, moves, packs, pictureUrl, search, spot, stockText, unlock, when } from '../docs/prices.js'
 
 const KEY = 'ab'.repeat(32), AT = '2027-01-02T07:10+09:00'
 const yuyu = {
@@ -106,4 +106,14 @@ test('見せ方', () => {
   assert.equal(all[3].set, 'プロモ [P-001]〜[P-100]')
   assert.equal(when(AT), '1/2 7:10')
   assert.deepEqual(all.map((x) => x.rarity), ['L', 'L', 'SR', 'P'])
+})
+
+test('番号は、いろいろな書き方で探せる', () => {
+  const list = ['OP01-025', 'OP01-001', 'OP10-025', 'OP17-119', 'OP17-011', 'ST01-001', 'ST11-001', 'EB04-007', 'PRB01-001', 'P-029'].map((no) => ({ no, packs: [no.split('-')[0].toLowerCase()], color: '赤', key: fold(`${no} ${no === 'OP17-119' ? 'ロキ 3周年' : 'ゾロ'}`), buy: 1, sell: 1 }))
+  list.push({ no: 'EB04-061', packs: ['op17'], color: '黒', key: fold('EB04-061 ルフィ 25TH'), buy: 1, sell: 1 })
+  const at = (q) => search(list, q).map((x) => x.no).sort().join(' ')
+  for (const q of ['OP17-119', 'op17119', 'op17 119', 'op 17 119', 'op-17-119', 'ｏｐ１７－１１９', 'OP17ー119', 'op17 ー 119', '17-119', '17 119', '17119', '119', 'ロキ 119', 'op17-119 ロキ', 'op17 3周年', 'ロキ op17']) assert.equal(at(q), 'OP17-119', q)
+  for (const q of ['op1-25', 'op01 25', 'OP01-025', 'op1 025', '1-25']) assert.equal(at(q), 'OP01-025', q)
+  for (const [q, want] of [['op1', 'OP01-001 OP01-025'], ['op17', 'EB04-061 OP17-011 OP17-119'], ['OP-17', 'EB04-061 OP17-011 OP17-119'], ['op171', 'OP17-119'], ['op170', 'OP17-011'], ['op17-0', 'OP17-011'],
+    ['op17-', 'EB04-061 OP17-011 OP17-119'], ['25', 'OP01-025 OP10-025'], ['st1-1', 'ST01-001'], ['eb4-7', 'EB04-007'], ['prb1', 'PRB01-001'], ['p-29', 'P-029'], ['p29', 'P-029'], ['P029', 'P-029'], ['25th', 'EB04-061'], ['op17 黒', 'EB04-061'], ['op99', '']]) assert.equal(at(q), want, q)
 })
