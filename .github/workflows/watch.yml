@@ -1,8 +1,9 @@
 name: watch
 on:
   schedule:
-    # 日本時間 8・11・13・16・19・22時の7分（UTCで指定）
-    - cron: "7 2,4,7,10,13,23 * * *"
+    # 日本時間 8〜22時の毎時23分（UTCで指定）。GitHubが遅れたり抜けたりするので機会を多めに置き、
+    # 前回から2時間ほどたっている時だけ実際に見る（watch.py --if-due）
+    - cron: "23 0-13,23 * * *"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -29,6 +30,9 @@ jobs:
       PYTHONIOENCODING: utf-8
     steps:
       - uses: actions/checkout@v4
+        with:
+          # 順番待ちの間に前の回が記録を更新するので、起動した時点ではなく今の最新を読む
+          ref: ${{ github.ref_name }}
       - name: 試し読み
         if: ${{ inputs.dry_run }}
         run: python3 watch.py --dry-run
@@ -43,7 +47,7 @@ jobs:
         env:
           LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
           LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
-        run: python3 watch.py
+        run: python3 watch.py ${{ github.event_name == 'schedule' && '--if-due' || '' }}
       - name: 記録を保存
         # 一部しか送れなかった時も、残りを次回送るために保存する
         if: ${{ always() && !inputs.dry_run }}
@@ -53,4 +57,4 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "chore: update watch state"
-          git push
+          git pull -q --rebase && git push

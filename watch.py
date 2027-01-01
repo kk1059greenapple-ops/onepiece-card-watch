@@ -35,6 +35,10 @@ FAILS_BEFORE_ALERT = 3   # 続けて何回失敗したら知らせるか
 SEEN_LIMIT = 1000
 NOTICE_LIMIT = 30        # メガネで見返せる通知の数
 LINE_URL = "https://api.line.me/v2/bot/message/push"
+LINE_USAGE_URL = "https://api.line.me/v2/bot/message/quota/consumption"
+MONTH_LIMIT = 200        # LINEの無料枠（1か月の通数）
+MONTH_SAVE = 150         # ここから先は、急ぎの通知がある時だけ送る（急ぎでない分は一緒に送るか、翌月に送る）
+DUE_MINUTES = 110        # --if-due：前回からこの時間がたっていなければ見ない（2時間おき。開始の数分のずれは許す）
 TEXT_LIMIT = 4800         # LINEの吹き出し1つは5000文字まで
 BUBBLE_LIMIT = 5         # 1通に入る吹き出しの数
 URGENT = "🚨⏰🎯🗓📅⚠"   # 入りきらない時に先に送るもの
@@ -355,19 +359,54 @@ def send_line(account, bubbles, retry_key):
     raise RuntimeError(problem) from None
 
 
-def flush(state, send, save):
+def line_usage(account):
+    """LINEが数えた今月の通数。読めない時は 0（自分で数えた分だけで判断する）。"""
+    request = urllib.request.Request(LINE_USAGE_URL, headers={"Authorization": "Bearer " + account["token"]})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return int(json.loads(response.read())["totalUsage"])
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        print(f"LINEの今月の通数を読めませんでした（{type(error).__name__}）", file=sys.stderr)
+        return 0
+
+
+def may_send(state, used):
+    """今月あと何通送れるかを見て、今送ってよいか。送らない分は消さずに残す。"""
+    if used >= MONTH_LIMIT:
+        return False
+    return bool(state.get("pending")) or used < MONTH_SAVE or any(m[0] in URGENT for m in state["outbox"])
+
+
+def flush(state, send, save, month="", usage=lambda: 0):
     """まとめて1通送る。失敗したら同じ内容と鍵を残し、次回そのまま送り直す。"""
+    if not state.get("pending") and not state["outbox"]:
+        return
+    if state.get("sent", {}).get("month") != month:
+        state["sent"] = {"month": month, "count": 0}
+    used = max(state["sent"]["count"], usage())
     was_waiting = bool(state.get("pending"))
     for _ in range(2 if was_waiting else 1):   # 前回の送り残しがある時だけ、続けて今回分も送る
         if not state.get("pending"):
             if not state["outbox"]:
                 return
+        if not may_send(state, used):
+            print(f"今月は{used}通送ったので、{len(state['outbox'])}件を残します", flush=True)
+            return
+        if not state.get("pending"):
             bubbles, state["outbox"] = pack(state["outbox"])
             state["pending"] = {"key": str(uuid.uuid4()), "bubbles": bubbles}
             save(state)
         send(state["pending"]["bubbles"], state["pending"]["key"])
         state["pending"] = None
+        used += 1
+        state["sent"]["count"] = used
         save(state)
+
+
+def due(state, now):
+    """前回の見張りから十分たったか。記録が無い時は見る。"""
+    last = state.get("checked_at")
+    return not last or now - datetime.fromisoformat(last) >= timedelta(minutes=DUE_MINUTES)
 
 
 def load_state(path):
@@ -401,6 +440,7 @@ def main():
     parser = argparse.ArgumentParser(description="ワンピースカードの見張り")
     parser.add_argument("--dry-run", action="store_true", help="送信も保存もしない")
     parser.add_argument("--test", action="store_true", help="テスト通知を1通送る")
+    parser.add_argument("--if-due", action="store_true", help="前回から2時間ほどたっている時だけ見張る")
     options = parser.parse_args()
     home = Path(os.environ.get("ONEPIECE_WATCH_HOME") or Path(__file__).resolve().parent / "data")
     if options.test:
@@ -419,6 +459,9 @@ def main():
             print("別の見張りが動いているので終わります")
             return 0
         path = home / "state.json"
+        if options.if_due and not due(load_state(path), datetime.now(JST)):
+            print("前回の見張りから2時間たっていないので、今回は見ません")
+            return 0
         today = datetime.now(JST).date()
         got = collect(Fetcher(), today)
         state, messages = update(load_state(path), got, today)
@@ -433,7 +476,8 @@ def main():
         record(state, messages, datetime.now(JST))
         save_state(path, state)
         try:
-            flush(state, lambda b, k: send_line(account, b, k), lambda s: save_state(path, s))
+            flush(state, lambda b, k: send_line(account, b, k), lambda s: save_state(path, s),
+                  today.strftime("%Y-%m"), lambda: line_usage(account))
         except RuntimeError as error:
             print(f"{error} 送れなかった分は次回送ります", file=sys.stderr)
             return 1

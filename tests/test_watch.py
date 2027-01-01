@@ -146,6 +146,36 @@ class Running(unittest.TestCase):
         self.assertEqual(sent[0], sent[1])
         self.assertEqual((sent[2][0], len(sent)), (["📰 b"], 3))
 
+    def test_month_limit_keeps_what_is_not_sent(self):
+        def run(outbox, used, **more):
+            state, sent = {"outbox": outbox, **more}, []
+            watch.flush(state, lambda b, k: sent.append(b), lambda s: None, "2027-01", lambda: used)
+            return state, sent
+        self.assertEqual(len(run(["📰 a"], 149)[1]), 1)
+        state, sent = run(["📰 a"], 150)
+        self.assertEqual((sent, state["outbox"]), ([], ["📰 a"]))
+        state, sent = run(["📰 a", "🎯 b"], 199)   # 急ぎがあれば、残していた分も一緒に送る
+        self.assertEqual((len(sent), state["outbox"], state["sent"]["count"]), (1, [], 200))
+        state, sent = run(["🚨 b"], 200)
+        self.assertEqual((sent, state["outbox"]), ([], ["🚨 b"]))
+        pending = {"key": "k", "bubbles": ["🎯 前の分"]}
+        state, sent = run(["🚨 b"], 199, pending=pending)   # 送り直しで200通に達したら、次は送らない
+        self.assertEqual((sent, state["outbox"]), ([["🎯 前の分"]], ["🚨 b"]))
+
+    def test_month_count_without_line_and_reset(self):
+        state, sent = {"outbox": ["📰 a"], "sent": {"month": "2027-01", "count": 160}}, []
+        send = lambda b, k: sent.append(b)
+        watch.flush(state, send, lambda s: None, "2027-01")   # LINEの数字が読めなくても自分の数で止まる
+        self.assertEqual(sent, [])
+        watch.flush(state, send, lambda s: None, "2027-02")
+        self.assertEqual((len(sent), state["sent"]), (1, {"month": "2027-02", "count": 1}))
+
+    def test_due(self):
+        now = datetime(2027, 1, 2, 10, 23, tzinfo=watch.JST)
+        for last, want in ((None, True), ("2027-01-02T08:25+09:00", True), ("2027-01-02T09:24+09:00", False),
+                           ("2027-01-01T22:30+09:00", True)):
+            self.assertEqual(watch.due({"checked_at": last}, now), want)
+
     def test_pack_limits_and_keeps_the_rest(self):
         messages = [f"📰{n}" + "あ" * 1900 for n in range(20)] + ["🚨 最終日"]
         bubbles, rest = watch.pack(messages)
