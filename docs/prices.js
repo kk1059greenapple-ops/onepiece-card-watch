@@ -58,6 +58,12 @@ function rows(data) {
   }))
 }
 
+/** お店の書いた名前から、カード名だけを取り出す。（ダズ・ボーネス）のような別名は残し、（フルアート）や【CS版】は外す。 */
+function cardNames(title) {
+  const alias = [...title.matchAll(/[(（]([ァ-ヶー・＝=]+)[)）]/g)].map((m) => m[1]).filter((a) => !/パラレル|フルアート|シリアル/.test(a))
+  return [title.replace(/[(（【].*$/, '').replace(/シリアル\S*|(スーパー)?パラレル|CS版/g, ''), ...alias].map(fold).filter(Boolean)
+}
+
 /** 店ごとに違う弾の記号を、パックの選択肢にそろえる。 */
 function packOf(setId) {
   if (/^(op|eb|prb|st)\d+$/.test(setId)) return setId
@@ -96,6 +102,10 @@ export function cards(...all) {
     if (once && !odd && !far) add(list)
     else list.forEach((r) => add([r]))
   }
+  // 同じ番号は同じカードなので、店ごとの書き方をまとめて、どの書き方でも名前で探せるようにする
+  const called = new Map()
+  for (const x of out) if (x.no) called.set(x.no, new Set([...(called.get(x.no) ?? []), ...x.offers.flatMap((r) => cardNames(r.title))]))
+  for (const x of out) x.names = x.no ? [...called.get(x.no)].join('|') : ''
   // 1つの店が、同じ番号・同じ弾で何種類のパラレルを売っているか（公式の絵柄より多い時は、位置を言い切らない）
   const art = Object.assign({}, ...all.map((d) => d.art)), sold = new Map(), names = new Map()
   const where = (x, r) => `${x.no}|${x.packs[0]}|${r.shop}`, fancy = (r) => /パラレル/.test(r.note) && !/PSA|鉛筆|スペシャルカード/.test(r.note) && r.rarity !== 'SP'
@@ -236,13 +246,35 @@ function fits(x, { set, no, loose }) {
   return loose || !+no ? tail.startsWith(no) : +tail === +no // 打っている途中（op171、op01-0）は前から合うもの
 }
 
+/**
+ * 言葉が合うかを見る関数を作る。
+ * カード名にある言葉は、カード名だけで探す（「ルフィ」で、ルフィのデッキに入った別のカードを出さない）。
+ * どのカード名にも無い言葉（パラレル、SP、金枠など）は、種類・パック名・説明からも探す。
+ * SP・SR などは、名前の一部ではなくレアリティとして見る。
+ * 番号の無いもの（ドン!!カードや未開封品）は、名前だけでは出さない。「ドン ゾロ」のように書くか、パックで選んだ時に出す。
+ */
+function wordTest(all, words, pack) {
+  const name = (x) => x.names ?? x.key
+  const rare = (x, code) => x.rarity === code || (x.offers ?? []).some((r) => r.rarity === code || r.rarity === `${code}P` || (code === 'SP' && r.kind === 'sp'))
+  for (const w of words) w.rarity = /^(SP|SEC|SR|R|UC|C|L|TR)$/.test(w.key)
+  for (const w of words) w.isName = !w.rarity && all.some((x) => x.no && name(x).includes(w.key))
+  const open = pack && !/\d/.test(pack)
+  return (x) => {
+    if (x.no) return words.every((w) => (w.rarity ? rare(x, w.key) : (w.isName ? name(x) : x.key).includes(w.key)) || (w.color && x.color.includes(w.color)))
+    const don = x.packs.includes('don') || /^ドンカード/.test(x.key)
+    return words.every((w) => (don && /^ドン(カード)?$/.test(w.key)) || x.key.includes(w.key))
+      && (open || !words.length || words.some((w) => !w.isName || (don && /^ドン(カード)?$/.test(w.key))))
+  }
+}
+
 /** 空白で区切った言葉を全部含み、選んだ色を全部持つカード。「赤」「赤色」だけの言葉は色としても探す。
  * no が OP17-119 のように1つに決まっている時は、別のパックに入った同じ番号（箔押しなど高いものがある）も全部出す。 */
 export function search(all, text, colors = [], sort = 'buy', pack = '', no = '') {
   const { found, rest } = numbers(text)
   const words = rest.split(/\s+/).filter(Boolean).map((w) => ({ key: fold(w), color: COLORS.find((c) => w === c || w === `${c}色`) })).filter((w) => w.key)
   if (!found.length && !words.length && !colors.length && !pack && !no) return []
-  return all.filter((x) => (!pack || no.includes('-') || x.packs.includes(pack)) && (!no || x.no === no || tailOf(x.no) === no) && colors.every((c) => x.color.includes(c)) && found.every((n) => fits(x, n)) && words.every((w) => x.key.includes(w.key) || (w.color && x.color.includes(w.color)))).sort(SORTS[sort])
+  const fitsWords = wordTest(all, words, pack)
+  return all.filter((x) => (!pack || no.includes('-') || x.packs.includes(pack)) && (!no || x.no === no || tailOf(x.no) === no) && colors.every((c) => x.color.includes(c)) && found.every((n) => fits(x, n)) && fitsWords(x)).sort(SORTS[sort])
 }
 
 export const yen = (n) => `${n.toLocaleString('ja-JP')}円`

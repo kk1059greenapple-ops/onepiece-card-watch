@@ -138,3 +138,26 @@ test('画面の版の番号がそろっている（ずれると、古い画面�
   assert.ok(found[0])
   assert.deepEqual(found, [found[0], found[0], found[0]])
 })
+
+test('名前で探すと、カード名が合うものだけ出る', () => {
+  const set = (id, name, cards) => ({ id, name, at: '2027-01-01T20:00+09:00', cards }), c = (id, no, rarity, name) => [id, no, rarity, name, 100, '1', 50]
+  const list = cards({ v: 1, at: '2027-01-01T20:00+09:00', colors: {}, sets: [
+    set('st18', '[ST18]紫 モンキー・D・ルフィ', [c('1', 'ST18-005', 'C', 'モンキー・D・ルフィ'), c('2', 'ST18-004', 'SP', 'ゾロ十郎(SP)'), c('3', 'ST18-004', 'C', 'ゾロ十郎(ルフィ太郎絵柄)')]),
+    set('op04', '[OP04]謀略の王国', [c('1', 'OP04-070', 'C', 'Mr.1(ダズ・ボーネス)'), c('2', 'OP04-019', 'L', 'ドンキホーテ・ドフラミンゴ(パラレル)'), c('3', '', '', '【宅配便のみ】ルフィのデッキ 未開封'), c('4', 'OP04-099', 'C', 'SPスモーカー')]),
+    set('don', 'ドン!!カード', [c('1', '', '', 'ドン!!カード(ルフィ)(金枠)'), c('2', '', '', 'ドン!!カード(ナミ)')]),
+  ] }), at = (q, pack = '') => search(list, q, [], 'no', pack).map((x) => x.name.replace(/[(（].*$/, '') + (x.no ? '' : x.name.replace(/^[^(（]*/, '')))
+  const LUFFY = 'モンキー・D・ルフィ', ZORO = 'ゾロ十郎'
+  assert.deepEqual(at('ルフィ'), [LUFFY])
+  assert.deepEqual(at('ゾロ'), [ZORO, ZORO])
+  assert.deepEqual(at('ゾロ SP'), [ZORO])
+  assert.deepEqual(at('スモーカー SP'), []) // 名前に SP を含むカードがあっても、SP はレアリティとして見る
+  assert.deepEqual(at('ゾロ C'), [ZORO])
+  assert.deepEqual(at('ドフラミンゴ L').length, 1)
+  assert.deepEqual(at('ドフラミンゴ パラレル'), ['ドンキホーテ・ドフラミンゴ'])
+  assert.deepEqual(at('謀略の王国').length, 4) // カード名に無い言葉は、パック名からも探す
+  assert.equal(at('ダズ').length, 1)
+  for (const q of ['ドン ルフィ', 'ドン!! ルフィ', 'ドン!!カード ルフィ', 'ルフィ 金枠']) assert.deepEqual(at(q), ['ドン!!カード(ルフィ)(金枠)'], q)
+  assert.deepEqual(at('ルフィ', 'don'), ['ドン!!カード(ルフィ)(金枠)'])
+  assert.deepEqual(at('ルフィ', 'op04'), [])
+  assert.deepEqual(at('ルフィ 未開封'), ['【宅配便のみ】ルフィのデッキ 未開封'])
+})

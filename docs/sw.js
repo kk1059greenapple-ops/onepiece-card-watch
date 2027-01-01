@@ -1,6 +1,6 @@
 // 電波が無い時も画面を開けるようにする。つながる時はいつも新しい方を使う
 // 画面を直したら、NAME の番号と index.html の VERSION・prices.js?v= を一緒に上げる（テストで確かめている）
-const NAME = 'page-7', FILES = ['./', './prices.js']
+const NAME = 'page-8', FILES = ['./', './prices.js']
 self.addEventListener('install', (e) => e.waitUntil(caches.open(NAME).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())))
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((n) => n.startsWith('page-') && n !== NAME).map((n) => caches.delete(n)))).then(() => self.clients.claim())))
 self.addEventListener('fetch', (e) => {

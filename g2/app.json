@@ -2,7 +2,7 @@
   "package_id": "com.kk1059.onepiececardg2",
   "edition": "202601",
   "name": "ワンピカード見張り",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "min_sdk_version": "0.0.16",
   "entrypoint": "index.html",
   "permissions": [
