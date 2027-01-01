@@ -25,6 +25,15 @@ GitHub Actions（`.github/workflows/watch.yml`）で日本時間 8・11・13・1
 
 LINEのトークンと記録は `~/Library/Application Support/onepiece-card-watch/` に置き、このフォルダには入れません。
 
+## Even G2（メガネ）で見る
+`g2/` がメガネのアプリ。抽選・受注、発売予定、届いた通知（最近30件）、公式のお知らせを見られる。
+このリポジトリの `state/state.json` を直接読むので、Macが眠っていても見られる（GitHubの都合で、表示は最大5分ほど遅れる）。
+
+- 準備：`cd g2 && npm ci --include=dev`
+- テスト：`npm test`
+- 模擬メガネ：`npm run dev` を動かして、`npx evenhub-simulator http://127.0.0.1:5174`
+- メガネに入れるファイル：`npm run pack` → `onepiece-card-g2.ehpk` をEven Hubに上げる。直した時は `app.json` と `package.json` の version を上げる
+
 ## 限界
 - GitHubの混雑で実行が遅れたり、まれに抜けたりする。RSSは約1日分しか載らないので、長く止まると記事を逃す。
 - 他店の抽選は対象外です。

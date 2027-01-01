@@ -1,0 +1,16 @@
+{
+  "package_id": "com.kk1059.onepiececardg2",
+  "edition": "202601",
+  "name": "ワンピカード見張り",
+  "version": "0.1.0",
+  "min_sdk_version": "0.0.16",
+  "entrypoint": "index.html",
+  "permissions": [
+    {
+      "name": "network",
+      "desc": "自分の見張りの記録（抽選・発売予定・お知らせ）をGitHubから読むために使います。",
+      "whitelist": ["https://raw.githubusercontent.com"]
+    }
+  ],
+  "supported_languages": ["ja"]
+}
