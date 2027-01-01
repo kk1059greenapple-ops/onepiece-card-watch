@@ -58,6 +58,13 @@ function rows(data) {
   }))
 }
 
+/** 店ごとに違う弾の記号を、パックの選択肢にそろえる。 */
+function packOf(setId) {
+  if (/^(op|eb|prb|st)\d+$/.test(setId)) return setId
+  if (/^(don|dn|ドンカード)$/.test(setId)) return 'don'
+  return /^(promo|pr$|pretc$|gss$|pb$|p$)/.test(setId) ? 'promo' : 'other'
+}
+
 /**
  * 何店分かの価格を1枚ずつにまとめる。番号と種類が同じで、どの店にも1枚ずつしかない時だけ組にする。
  * 買取が別の店の売値の2倍を超える時や、買取どうし・売値どうしが5倍を超えて違う時（1,000円以上）は、違う版とみて組にしない。
@@ -74,7 +81,10 @@ export function cards(...all) {
     const x = list.find((r) => r.shop === 'yuyutei') ?? list.find((r) => r.shop === 'fullahead') ?? list[0]
     const plain = list.find((r) => r.shop !== 'otachu' && BASE.test(r.rarity))?.rarity ?? x.rarity
     const label = KINDS[x.kind] || (x.kind ? '' : x.note), name = label ? `${x.title}(${label})` : x.title, color = colors[x.no] ?? ''
+    // おたちゅう。の表には弾が無く、番号から決めている（再録のSPなどは元の弾になる）ので、ほかの店の弾を優先する
+    const named = list.filter((r) => r.shop !== 'otachu'), packs = [...new Set((named.length ? named : list).map((r) => packOf(r.setId)))]
     out.push({
+      packs,
       no: x.no, rarity: (x.kind ? plain : x.rarity).replace(/^P-/, ''), name, set: x.set, color, offers: list, buy: top(list, 'buy', Math.max), sell: top(list, 'sell', Math.min),
       key: fold([x.no, name, x.kind === 'super' ? 'コミパラ' : '', ...list.flatMap((r) => [r.title, r.rarity, r.note, r.set])].join(' ')),
     })
@@ -122,11 +132,28 @@ export const SORTS = {
   no: (a, b) => (a.no || '～').localeCompare(b.no || '～') || SORTS.buy(a, b),
 }
 
+const GROUPS = [['op', 'ブースターパック'], ['eb', 'エクストラブースター'], ['prb', 'プレミアムブースター'], ['st', 'スタートデッキ']]
+/** パックの選択肢：[{ label, packs: [[記号, 名前]] }]。新しい弾が先。カードのあるものだけ。 */
+export function packs(all) {
+  const names = new Map()
+  for (const r of all.flatMap((x) => x.offers)) {
+    const p = packOf(r.setId)
+    if (!names.has(p) || /^\[/.test(r.set)) names.set(p, r.set)
+  }
+  const has = new Set(all.flatMap((x) => x.packs)), number = (p) => +p.replace(/\D/g, '')
+  const groups = GROUPS.map(([kind, label]) => ({ label, packs: [...has].filter((p) => p.replace(/\d/g, '') === kind).sort((a, b) => number(b) - number(a)).map((p) => [p, names.get(p)]) }))
+  const rest = [['promo', 'プロモ・限定'], ['don', 'ドン!!カード'], ['other', 'そのほか']].filter(([p]) => has.has(p))
+  return [...groups, { label: 'そのほか', packs: rest }].filter((g) => g.packs.length)
+}
+
+/** 公式カードリストで、その番号の絵柄を全部見るページ。画像は転載できないので、公式のページを開く。 */
+export const pictureUrl = (no) => `https://www.onepiece-cardgame.com/cardlist/?freewords=${encodeURIComponent(no)}`
+
 /** 空白で区切った言葉を全部含み、選んだ色を全部持つカード。「赤」「赤色」だけの言葉は色としても探す。 */
-export function search(all, text, colors = [], sort = 'buy') {
+export function search(all, text, colors = [], sort = 'buy', pack = '') {
   const words = text.normalize('NFKC').split(/\s+/).filter(Boolean).map((w) => ({ key: fold(w), color: COLORS.find((c) => w === c || w === `${c}色`) })).filter((w) => w.key)
-  if (!words.length && !colors.length) return []
-  return all.filter((x) => colors.every((c) => x.color.includes(c)) && words.every((w) => x.key.includes(w.key) || (w.color && x.color.includes(w.color)))).sort(SORTS[sort])
+  if (!words.length && !colors.length && !pack) return []
+  return all.filter((x) => (!pack || x.packs.includes(pack)) && colors.every((c) => x.color.includes(c)) && words.every((w) => x.key.includes(w.key) || (w.color && x.color.includes(w.color)))).sort(SORTS[sort])
 }
 
 export const yen = (n) => `${n.toLocaleString('ja-JP')}円`

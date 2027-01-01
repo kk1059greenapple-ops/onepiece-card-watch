@@ -16,6 +16,7 @@
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,"Hiragino Sans",sans-serif}
 header{position:sticky;top:0;background:var(--bg);padding:calc(env(safe-area-inset-top) + 12px) 16px 10px;border-bottom:1px solid var(--line);z-index:1}
 input{width:100%;font-size:18px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
+#pack{width:100%;min-height:44px;margin-top:10px;padding:8px 10px}.pic{display:inline-flex;align-items:center;min-height:32px;color:var(--ink);font-size:14px}
 .row{display:flex;gap:6px;margin-top:10px}.row button{flex:1;min-height:40px;padding:0;font-size:15px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
 .row button[aria-pressed=true]{background:var(--on);color:var(--onink);border-color:var(--on)}
 .bar{display:flex;justify-content:space-between;align-items:center;margin-top:8px;color:var(--sub);font-size:14px}select{font-size:16px;padding:6px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
@@ -36,12 +37,13 @@ details{margin-top:6px}summary{min-height:32px;display:flex;align-items:center;c
 <body>
 <header>
 <input id="q" type="search" placeholder="名前・番号（例：ゾロ、OP01-025）" aria-label="カードの名前か番号" autocomplete="off" autocapitalize="off" autocorrect="off" enterkeyhint="search">
+<select id="pack" aria-label="パック"><option value="">すべてのパック</option></select>
 <div class="row" id="colors" role="group" aria-label="色"></div>
 <div class="bar"><span id="count" aria-live="polite"></span><select id="sort" aria-label="並べ方"><option value="buy">買取が高い順</option><option value="high">売値が高い順</option><option value="low">売値が安い順</option><option value="no">番号順</option></select></div>
 </header>
 <main><p id="note">価格を読んでいます…</p><ul id="list"></ul><button id="more" hidden>もっと見る</button></main>
 <script type="module">
-import { COLORS, SHOPS, cards, lastMove, moves, search, stockText, unlock, when, yen } from './prices.js'
+import { COLORS, SHOPS, cards, lastMove, moves, packs, pictureUrl, search, stockText, unlock, when, yen } from './prices.js'
 const BASE = 'https://raw.githubusercontent.com/kk1059greenapple-ops/onepiece-card-watch/'
 // クラウドの2店と、Macが読む遊々亭。別々に置いてあり、片方だけでも使える
 const DATA = new URLSearchParams(location.search).get('data') === 'local' ? ['./local/cloud.bin', './local/prices.bin'] : [`${BASE}prices-cloud/prices.bin`, `${BASE}prices/prices.bin`]
@@ -94,6 +96,11 @@ function item(x) {
   const li = el('li'), p = el('div', 'p'), note = x.offers.length === 1 && x.offers[0].shop === 'otachu' && x.offers[0].note
   p.append(prices(x, 'buy', 'b', '買取'), prices(x, 'sell', '', '売値'))
   li.append(el('div', 'n', x.name), el('div', 's', [...new Set([x.no, x.rarity, x.color, x.set, note && !x.name.includes(note) && note].filter(Boolean))].join('・')), p)
+  if (x.no) {
+    const a = el('a', 'pic', '絵柄を見る（公式サイト）↗')
+    a.href = pictureUrl(x.no); a.target = '_blank'; a.rel = 'noopener noreferrer'
+    li.append(a)
+  }
   const moved = x.offers.flatMap((r) => ['buy', 'sell'].filter((n) => r[n] !== null && moves(r, n).changes.length).map((n) => [r, n]))
   if (moved.length) {
     const more = el('details'), tabs = el('div', 'row'), body = el('div')
@@ -116,19 +123,19 @@ function item(x) {
 function draw() {
   $('list').replaceChildren(...found.slice(0, shown).map(item))
   $('more').hidden = found.length <= shown
-  const asked = $('q').value.trim() || chosen.size
+  const asked = $('q').value.trim() || chosen.size || $('pack').value
   $('count').textContent = asked ? `${found.length}件` : `${all.length.toLocaleString()}枚から検索`
   $('note').hidden = found.length > 0
-  $('note').textContent = asked ? '見つかりませんでした。名前の一部や番号だけでも探せます。' : `${times}${old ? '\n（通信できないので、前に読んだ価格です）' : ''}\n\n買取は美品の目安で、日付はその店が価格を決めた日か、読んだ日です。同じカードと確かめられないものは、店ごとに別々に出ます。\n▲▼は前回の価格との差と、変わった日です。値動きは記録を始めた2027年1月1日からたまり、半年分まで見られます。\n価格を押すと、お店のページを開きます。`
+  $('note').textContent = asked ? '見つかりませんでした。名前の一部や番号だけでも探せます。パックや色を選んでいる時は、外してみてください。' : `${times}${old ? '\n（通信できないので、前に読んだ価格です）' : ''}\n\n買取は美品の目安で、日付はその店が価格を決めた日か、読んだ日です。同じカードと確かめられないものは、店ごとに別々に出ます。\n▲▼は前回の価格との差と、変わった日です。値動きは記録を始めた2027年1月1日からたまり、半年分まで見られます。\n価格を押すと、お店のページを開きます。`
 }
-function run() { if (!all.length) return; shown = STEP; found = search(all, $('q').value, [...chosen], $('sort').value); draw(); }
+function run() { if (!all.length) return; shown = STEP; found = search(all, $('q').value, [...chosen], $('sort').value, $('pack').value); draw(); }
 
 for (const c of COLORS) {
   const b = el('button', '', c); b.type = 'button'; b.setAttribute('aria-pressed', 'false')
   b.onclick = () => { chosen.has(c) ? chosen.delete(c) : chosen.add(c); b.setAttribute('aria-pressed', String(chosen.has(c))); run() }
   $('colors').append(b)
 }
-$('q').oninput = run; $('sort').onchange = run; $('more').onclick = () => { shown += STEP; draw() }
+$('q').oninput = run; $('sort').onchange = run; $('pack').onchange = run; $('more').onclick = () => { shown += STEP; draw() }
 
 // 鍵はリンクの # の後ろにある（サーバーへは送られない）。この端末にも覚えておく
 function readKey() {
@@ -150,6 +157,18 @@ async function load(url) {
     return r.arrayBuffer()
   }
 }
+/** 選んでいるパックはそのままに、選択肢を作り直す（新しい弾が出たら増える）。 */
+function fillPacks() {
+  const box = $('pack'), now = box.value
+  box.replaceChildren(box.options[0], ...packs(all).map((g) => {
+    const group = el('optgroup')
+    group.label = g.label
+    group.append(...g.packs.map(([id, name]) => { const o = el('option', '', name); o.value = id; return o }))
+    return group
+  }))
+  box.value = now
+  if (box.selectedIndex < 0) box.value = ''
+}
 let loaded = 0, busy = false
 async function refresh() {
   if (busy) return
@@ -163,7 +182,7 @@ async function refresh() {
     const data = await Promise.all(files.map((f) => unlock(new Uint8Array(f), key)))
     times = data.flatMap((d) => (d.v === 2 ? Object.entries(d.shops).map(([k, v]) => [k, v.at]) : [['yuyutei', d.at]])).map(([k, v]) => `${SHOPS[k]}（${k === 'otachu' ? '買取' : k === 'fullahead' ? '売値' : '買取・売値'}）：${when(v)} 時点`).join('\n')
     const more = shown
-    all = cards(...data); run()
+    all = cards(...data); fillPacks(); run()
     if (loaded) { shown = more; draw() }
     loaded = Date.now()
   } catch (e) { if (!all.length) $('note').textContent = e.message || '価格を開けませんでした。' } finally { busy = false }

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { test } from 'node:test'
-import { cards, kindOf, lastMove, moves, search, stockText, unlock, when } from '../docs/prices.js'
+import { cards, kindOf, lastMove, moves, packs, pictureUrl, search, stockText, unlock, when } from '../docs/prices.js'
 
 const KEY = 'ab'.repeat(32), AT = '2027-01-02T07:10+09:00'
 const yuyu = {
@@ -71,6 +71,16 @@ test('前回との差と期間ごとの値動き', () => {
   const y = structuredClone(yuyu); y.past = { 'op01/1': [['2027-01-02', 50, 200]], 'op01/2': [['2027-01-02', null, null]] }
   const [a, b] = cards(y).map((x) => x.offers[0])
   assert.deepEqual([lastMove(a, 'buy'), lastMove(a, 'sell').diff, lastMove(b, 'buy'), moves(b, 'buy').changes.length, moves(b, 'buy').diff], [null, 100, null, 1, 0])
+})
+test('パックで絞れる', () => {
+  assert.deepEqual(search(all, '', [], 'buy', 'op01').map((x) => x.name), [PARA, ZORO])
+  assert.deepEqual(search(all, 'ルフィ', [], 'buy', 'op01'), [])
+  assert.deepEqual(search(all, '', ['青'], 'buy', 'promo').map((x) => x.name), [SHANKS])
+  assert.deepEqual(packs(all), [{ label: 'ブースターパック', packs: [['op02', '[OP02]頂上決戦'], ['op01', '[OP01]ROMANCE DAWN']] }, { label: 'そのほか', packs: [['promo', 'プロモ・限定']] }])
+  // 番号は OP13 でも、OP01 の弾で売っている店があればそちらに入れる
+  const sp = cards(cloud([['o1', 'OP13-028', 'SP', 'シャンクス', '', 1, null, '', '', 'op13']], [f('OP13-028', 'SR', 'シャンクス', 2, 'スペシャルカード')]))
+  assert.deepEqual([sp.length, sp[0].packs], [1, ['op01']])
+  assert.equal(pictureUrl('OP17-119'), 'https://www.onepiece-cardgame.com/cardlist/?freewords=OP17-119')
 })
 test('見せ方', () => {
   assert.deepEqual(all.map((x) => stockText(x.offers[0])), ['在庫あり', '売切', '残り2', ''])
