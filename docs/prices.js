@@ -75,7 +75,7 @@ export function cards(...all) {
     const plain = list.find((r) => r.shop !== 'otachu' && BASE.test(r.rarity))?.rarity ?? x.rarity
     const label = KINDS[x.kind] || (x.kind ? '' : x.note), name = label ? `${x.title}(${label})` : x.title, color = colors[x.no] ?? ''
     out.push({
-      no: x.no, rarity: x.kind ? plain : x.rarity, name, set: x.set, color, offers: list, buy: top(list, 'buy', Math.max), sell: top(list, 'sell', Math.min),
+      no: x.no, rarity: (x.kind ? plain : x.rarity).replace(/^P-/, ''), name, set: x.set, color, offers: list, buy: top(list, 'buy', Math.max), sell: top(list, 'sell', Math.min),
       key: fold([x.no, name, x.kind === 'super' ? 'コミパラ' : '', ...list.flatMap((r) => [r.title, r.rarity, r.note, r.set])].join(' ')),
     })
   }

@@ -59,4 +59,5 @@ test('見せ方', () => {
   assert.equal(cards(cloud([], [f('OP01-001', 'L', 'ゾロ', 1)]))[0].offers[0].url, 'https://fullahead-onepiece-cardgame.com/shopdetail/000000000077/')
   assert.equal(all[3].set, 'プロモ [P-001]〜[P-100]')
   assert.equal(when(AT), '1/2 7:10')
+  assert.deepEqual(all.map((x) => x.rarity), ['L', 'L', 'SR', 'P'])
 })
