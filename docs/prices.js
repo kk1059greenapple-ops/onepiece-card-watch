@@ -60,12 +60,12 @@ function rows(data) {
 
 /**
  * 何店分かの価格を1枚ずつにまとめる。番号と種類が同じで、どの店にも1枚ずつしかない時だけ組にする。
- * 買取が別の店の売値の2倍を超える時は、違うカードとみて組にしない。
+ * 買取が別の店の売値の2倍を超える時や、買取どうし・売値どうしが5倍を超えて違う時（1,000円以上）は、違う版とみて組にしない。
  */
 export function cards(...all) {
   const found = new Map(), colors = Object.assign({}, ...all.map((d) => d.colors)), out = []
   for (const r of all.flatMap(rows)) {
-    r.kind = r.no && kindOf(r.shop, r.rarity, r.note)
+    r.kind = r.no && !/フルアート/.test(r.title) ? kindOf(r.shop, r.rarity, r.note) : ''
     const k = r.kind ? `${r.no}|${r.kind}` : Symbol()
     found.set(k, [...(found.get(k) ?? []), r])
   }
@@ -82,7 +82,8 @@ export function cards(...all) {
   for (const list of found.values()) {
     const once = new Set(list.map((r) => r.shop)).size === list.length
     const odd = list.some((a) => a.buy !== null && list.some((b) => b.shop !== a.shop && b.sell !== null && a.buy > b.sell * 2))
-    if (once && !odd) add(list)
+    const far = ['buy', 'sell'].some((n) => { const v = list.map((r) => r[n]).filter((p) => p !== null); return Math.max(...v) >= 1000 && Math.max(...v) > Math.min(...v) * 5 })
+    if (once && !odd && !far) add(list)
     else list.forEach((r) => add([r]))
   }
   return out

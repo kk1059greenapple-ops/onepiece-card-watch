@@ -46,6 +46,10 @@ test('確かでないものは組にしない', () => {
   assert.equal(cards(cloud([o('OP01-001', 'P', 'ゾロ', 100)], [f('OP01-001', 'L', 'ゾロ', 1500, 'パラレル')])).length, 2)
   // 買取が別の店の売値の2倍を超える
   assert.equal(cards(cloud([o('OP01-001', 'L', 'ゾロ', 5000)], [f('OP01-001', 'L', 'ゾロ', 30)])).length, 2)
+  // 売値どうしが5倍を超えて違う・フルアート版
+  const p = structuredClone(yuyu); p.sets[2].cards[0][4] = 50
+  assert.equal(cards(cloud([], [f('P-001', 'P', 'シャンクス', 1380)]), p).filter((x) => x.no === 'P-001').length, 2)
+  assert.equal(cards(cloud([o('OP01-001', 'L', 'ゾロ(フルアート/foil)', 100)], [f('OP01-001', 'L', 'ゾロ', 150)])).length, 2)
   // 番号の無いカード
   assert.equal(cards(cloud([o('', '', 'ドン', 100)], [f('', '', 'ドン', 150)])).length, 2)
 })
