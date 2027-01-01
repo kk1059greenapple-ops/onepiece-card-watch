@@ -86,9 +86,9 @@ class Prices(unittest.TestCase):
         past = prices.track(past, {"a": (150, 300)}, {}, "2027-01-05")            # 表から消えた
         past = prices.track(past, {}, {"a": (200, 300), "c": (1, 1)}, "2027-01-07")  # また載った
         self.assertEqual(past, {"a": [["2027-01-02", 100, 300], ["2027-01-05", 150, 300], ["2027-01-07", None, None]]})
-        past = prices.track(past, {"a": (200, 300)}, {"a": (200, 300)}, "2027-02-03")  # 31日より前は消す
+        past = prices.track(past, {"a": (200, 300)}, {"a": (200, 300)}, "2027-07-08")  # 半年より前は消す
         self.assertEqual(past["a"][0][0], "2027-01-05")
-        self.assertEqual(prices.track(past, {}, {}, "2027-04-01"), {})
+        self.assertEqual(prices.track(past, {}, {}, "2027-08-01"), {})
 
     def test_lock_and_unlock(self):
         data = prices.lock({"名前": [1, None]}, KEY)

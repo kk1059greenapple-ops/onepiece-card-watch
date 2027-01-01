@@ -108,7 +108,7 @@ def merge(sell, buy):
     return cards
 
 
-KEEP_DAYS = 31
+KEEP_DAYS = 186            # 値動きを残す日数（半年）
 
 
 def track(past, before, after, day):

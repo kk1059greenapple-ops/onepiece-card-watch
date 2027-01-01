@@ -91,11 +91,12 @@ export function cards(...all) {
 const daysAgo = (at, n) => new Date(Date.parse(at.slice(0, 10)) - n * 864e5).toISOString().slice(0, 10)
 
 /**
- * 1つの店の買取（buy）か売値（sell）の、1か月の値動き。無ければ null は「その時は載っていなかった」。
- * 戻り値：from＝見ている期間の最初の日、changes＝[{ day, from, to }]（古い順）
+ * 1つの店の買取（buy）か売値（sell）の、days 日間の値動き。無ければ null は「その時は載っていなかった」。
+ * 戻り値：from＝見ている期間の最初の日（記録がそれより短ければ記録を始めた日）、changes＝[{ day, from, to }]（古い順）、
+ * diff＝期間の最初（載っていなければ、載った時）の価格との差。変わっていなければ 0
  */
-export function moves(r, field) {
-  const i = field === 'buy' ? 1 : 2, first = daysAgo(r.at, 31), start = r.since.slice(0, 10)
+export function moves(r, field, days = 186) {
+  const i = field === 'buy' ? 1 : 2, first = daysAgo(r.at, days), start = r.since.slice(0, 10)
   const steps = r.past.map((p, n) => ({ day: p[0], from: p[i], to: n + 1 < r.past.length ? r.past[n + 1][i] : r[field] }))
   const changes = []
   for (const s of steps.filter((x) => x.day >= first)) {
@@ -103,7 +104,8 @@ export function moves(r, field) {
     if (last?.day === s.day) last.to = s.to // 同じ日に2回変わったら1つにまとめる
     else changes.push({ ...s })
   }
-  return { from: start > first ? start : first, changes: changes.filter((c) => c.from !== c.to) }
+  const real = changes.filter((c) => c.from !== c.to), base = [...real.map((c) => c.from), r[field]].find((v) => v !== null)
+  return { from: start > first ? start : first, changes: real, diff: r[field] === null ? null : r[field] - base }
 }
 
 /** 前回との差：{ diff, day }。変わっていないか、比べられない時は null。 */
