@@ -1,7 +1,7 @@
 // 画面の流れ（メガネの部品には触らないので、そのままテストできる）
 // 最初の画面 → 一覧 → 全文。押す＝開く、2回押す＝戻る、なぞる＝選ぶ・続きを読む
 import type { Card } from '../../docs/prices.js'
-import { PriceView } from './prices'
+import { PriceView, type Query } from './prices'
 import { checked, fit, shelves, todayJst, wrap, type Shelf, type State } from './data'
 
 export type Screen =
@@ -37,7 +37,7 @@ export class App {
   }
 
   /** スマホで検索した時・選んだ時・鍵を貼った時に呼ぶ。どの画面からでも相場へ移る。 */
-  openPrices(query?: string, only?: number) {
+  openPrices(query?: Query, only?: number) {
     this.turn++
     this.step = 'prices'
     return this.prices.open(query, only)

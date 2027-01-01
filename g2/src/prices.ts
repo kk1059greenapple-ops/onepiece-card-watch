@@ -4,6 +4,8 @@ import { fit, wrap } from './data'
 import { BODY_WIDTH, LINES, ROWS, ROW_WIDTH, type Input, type Screen } from './app'
 
 type List = { title: string; size: number; at: number; label: (i: number) => string; open: (i: number) => List | string; card?: (i: number) => string }
+/** スマホ側で入れた・選んだもの。title はメガネに出す名前。 */
+export type Query = { title: string; text: string; pack?: string; no?: string }
 export type PriceIo = { read: () => Promise<Card[]>; hasKey: () => boolean; draw: (s: Screen) => void; leave: () => void; now: () => number }
 
 const FRESH = 3_600_000 // 1時間たったら、入り直した時に読み直す
@@ -34,8 +36,11 @@ const cardList = (title: string, list: Card[]): List => ({
   label: (i) => `買${bare(list[i].buy)} 売${bare(list[i].sell)}  ${list[i].name} ${list[i].no}`,
 })
 
-/** 番号で選ぶ：10番ごとに分け、番号を頭に出す。その弾以外の番号（SPなど）は最後にまとめる。 */
-function numberList(title: string, list: Card[], pack: string): List {
+/** 番号で選ぶ：10番ごとに分け、番号を頭に出す。その弾以外の番号（SPなど）は最後にまとめる。
+ * 別のパックに入った同じ番号（箔押しなど高いものがある）も、パックの印を付けて出す。 */
+function numberList(title: string, inPack: Card[], pack: string, all: Card[]): List {
+  const nos = new Set(inPack.map((x) => x.no)), list = all.filter((x) => (x.no ? nos.has(x.no) : x.packs.includes(pack)))
+  const from = (x: Card) => (x.packs.includes(pack) ? '' : /\d/.test(x.packs[0] ?? '') ? `[${x.packs[0].toUpperCase()}]` : '[別]')
   const head = `${pack.toUpperCase()}-`, sorted = [...list].sort((a, b) => a.no.localeCompare(b.no) || (b.buy ?? 0) - (a.buy ?? 0))
   const tens = new Map<number, Card[]>()
   for (const x of sorted) {
@@ -46,7 +51,7 @@ function numberList(title: string, list: Card[], pack: string): List {
   const name = (k: number) => (k === Infinity ? 'ほかの番号' : `${head}${three(k * 10 + 1)}〜${three(k * 10 + 10)}`)
   return {
     title: `${title} 番号`, size: rows.length, at: 0, label: (i) => `${name(rows[i][0])}  ${rows[i][1].length}枚`,
-    open: (i) => ({ ...cardList(name(rows[i][0]), rows[i][1]), label: (j) => { const x = rows[i][1][j]; return `${x.no || '番号なし'}  買${bare(x.buy)} 売${bare(x.sell)}  ${x.name}` } }),
+    open: (i) => ({ ...cardList(name(rows[i][0]), rows[i][1]), label: (j) => { const x = rows[i][1][j]; return `${x.no || '番号なし'}  買${bare(x.buy)} 売${bare(x.sell)}  ${from(x)}${x.name}` } }),
   }
 }
 
@@ -57,7 +62,7 @@ export class PriceView {
   private page = -1 // 0以上なら1枚の全文を見ている
   private note: 'loading' | 'error' | 'key' | 'hint' | null = null
   private turn = 0
-  private query = ''
+  private query: Query = { title: '', text: '' }
   private reading: Promise<Card[]> | null = null
 
   constructor(private io: PriceIo) {}
@@ -96,9 +101,9 @@ export class PriceView {
   }
 
   /** 相場の入口を開く。query があれば、スマホの検索結果まで進む。only があればその1枚を出す。 */
-  async open(query?: string, only?: number) {
+  async open(query?: Query, only?: number) {
     const t = ++this.turn
-    if (query !== undefined) this.query = query.trim()
+    if (query) this.query = query
     if (!this.io.hasKey()) return this.say('key', 'スマホのこのアプリの画面に、\n相場のQRコードのリンクを\n貼ってください（最初の1回だけ）\n\n2回押す：戻る')
     if (!this.cards) this.say('loading', 'カードの相場を読んでいます…\n\n2回押す：戻る')
     let all: Card[]
@@ -111,7 +116,7 @@ export class PriceView {
     if (t !== this.turn) return
     this.stack = [this.menu(all)]
     this.page = -1
-    if (query !== undefined && this.query) {
+    if (query?.title) {
       const found = this.stack[0].open(0) as List
       if (found.size) {
         this.stack.push(found)
@@ -119,25 +124,25 @@ export class PriceView {
           found.at = only
           this.page = 0
         }
-      } else return this.say('hint', `「${fit(this.query, 300)}」は見つかりませんでした\n\n2回押す：戻る`)
+      } else return this.say('hint', `「${fit(this.query.title, 300)}」は見つかりませんでした\n\n2回押す：戻る`)
     }
     this.show()
   }
 
   private menu(all: Card[]): List {
-    const groups = packs(all), found = this.query ? search(all, this.query) : []
+    const groups = packs(all), { title, text, pack, no } = this.query, found = title ? search(all, text, [], 'buy', pack, no) : []
     return {
-      title: `カードの相場  ${all.length.toLocaleString('ja-JP')}枚`, size: groups.length + 1, at: this.query ? 0 : 1,
-      label: (i) => (i ? `${groups[i - 1].label}  ${groups[i - 1].packs.length}` : this.query ? `スマホの検索「${this.query}」  ${found.length}件` : 'スマホで検索する'),
-      open: (i) => (i ? this.packList(all, groups[i - 1]) : cardList(`「${this.query}」`, found)),
+      title: `カードの相場  ${all.length.toLocaleString('ja-JP')}枚`, size: groups.length + 1, at: title ? 0 : 1,
+      label: (i) => (i ? `${groups[i - 1].label}  ${groups[i - 1].packs.length}` : title ? `スマホの検索「${title}」  ${found.length}件` : 'スマホで検索する'),
+      open: (i) => (i ? this.packList(all, groups[i - 1]) : cardList(`「${title}」`, found)),
     }
   }
 
   private packList(all: Card[], g: { label: string; packs: [string, string][] }): List {
-    return { title: g.label, size: g.packs.length, at: 0, label: (i) => g.packs[i][1], open: (i) => this.colorList(search(all, '', [], 'buy', g.packs[i][0]), g.packs[i][1], g.packs[i][0]) }
+    return { title: g.label, size: g.packs.length, at: 0, label: (i) => g.packs[i][1], open: (i) => this.colorList(search(all, '', [], 'buy', g.packs[i][0]), g.packs[i][1], g.packs[i][0], all) }
   }
 
-  private colorList(list: Card[], name: string, pack: string): List {
+  private colorList(list: Card[], name: string, pack: string, all: Card[]): List {
     const colors = COLORS.map((c) => [c, list.filter((x) => x.color.includes(c))] as const).filter(([, l]) => l.length)
     if (colors.length < 2) colors.length = 0
     const byNo = /\d/.test(pack) ? 1 : 0 // 番号で選べるのは、OP17 のような弾だけ
@@ -145,7 +150,7 @@ export class PriceView {
     return {
       title: name, size: colors.length + 1 + byNo, at: 0,
       label: (i) => (i === 0 ? `すべて  ${list.length}枚` : i <= byNo ? '番号で選ぶ' : `${colors[i - 1 - byNo][0]}  ${colors[i - 1 - byNo][1].length}枚`),
-      open: (i) => (i === 0 ? cardList(name, list) : i <= byNo ? numberList(name, list, pack) : cardList(`${colors[i - 1 - byNo][0]} ${name}`, colors[i - 1 - byNo][1])),
+      open: (i) => (i === 0 ? cardList(name, list) : i <= byNo ? numberList(name, list, pack, all) : cardList(`${colors[i - 1 - byNo][0]} ${name}`, colors[i - 1 - byNo][1])),
     }
   }
 
@@ -190,8 +195,8 @@ export class PriceView {
       list.at = (list.at + d + list.size) % list.size
       return this.show()
     }
-    if (this.stack.length === 1 && list.at === 0 && !this.query) {
-      return this.say('hint', 'スマホのこのアプリの画面で、\n名前か番号を入れてください。\n結果がここに出ます\n\n2回押す：戻る')
+    if (this.stack.length === 1 && list.at === 0 && !this.query.title) {
+      return this.say('hint', 'スマホのこのアプリの画面で、\n名前を入れるか、番号を選んでください。\n結果がここに出ます\n\n2回押す：戻る')
     }
     const next = list.open(list.at)
     if (typeof next === 'string') this.page = 0

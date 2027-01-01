@@ -15,6 +15,7 @@ const data = {
 }
 const all = cards(data as Data)
 
+const q = (text: string) => ({ title: text, text })
 async function make(prices: () => Promise<Card[]> = async () => all, key = true) {
   const shown: Screen[] = [], exit = vi.fn(), now = { t: NOW }
   const app = new App({ read: async () => ({ products: {}, lotteries: {}, fails: {} }), prices, hasKey: () => key, version: '0', now: () => now.t, exit, draw: (s) => shown.push(s) })
@@ -61,9 +62,32 @@ describe('相場', () => {
     expect(t.last().body).toContain('OP01-011 SR')
     await t.go('back', 'back', 'back')
     expect(t.last().items[1]).toBe('番号で選ぶ')
-    await t.app.openPrices('op1 20')
+    await t.app.openPrices(q('op1 20'))
     expect(t.last().items[0]).toContain('買120')
     expect(t.last().items).toHaveLength(1)
+  })
+  it('スマホ側で選んだ番号やパックが、メガネに出る', async () => {
+    const t = await make()
+    await t.app.openPrices({ title: 'OP01-020', text: '', pack: 'op01', no: 'OP01-020' })
+    expect(t.last()).toMatchObject({ kind: 'grid', title: '「OP01-020」' })
+    expect(t.last().items).toHaveLength(1)
+    await t.go('back')
+    expect(t.last().items[0]).toBe('スマホの検索「OP01-020」  1件')
+    await t.app.openPrices({ title: 'ドン!!カード', text: '', pack: 'don', no: '' })
+    expect(t.last().items).toHaveLength(1)
+  })
+  it('番号で選ぶと、別のパックの同じ番号も出る', async () => {
+    const other = (id: string, no: string) => ({ id, name: `[${id.toUpperCase()}]別`, at: AT, cards: [['1', no, 'SR', 'シャンクス(箔押し)', 90000, '1', 50000]] })
+    const more = cards({ ...data, sets: [...data.sets, other('op02', 'OP01-011'), other('promo', 'OP01-012'), other('op03', 'OP03-011')] } as Data)
+    const t = await make(async () => more)
+    await t.go('press', 'press', 'next', 'next', 'press', 'next', 'press', 'next', 'press') // OP03, OP02, OP01 の順
+    expect(t.last().title).toBe('OP01-011〜020  1/2')
+    expect(t.last().items[0]).toBe('OP01-011  買50,000 売90,000  [OP02]シャンクス(箔押し)')
+    expect(t.last().items[1]).toMatch(/^OP01-011  買111 売1,011  とても/)
+    expect(t.last().items[2]).toContain('[別]シャンクス')
+    expect(t.last().items.join()).not.toContain('OP03')
+    await t.go('press')
+    expect(t.last().body).toContain('[OP02]別')
   })
   it('色の分からないパックは、そのままカードへ。買取が無い時は「なし」', async () => {
     const t = await make()
@@ -74,13 +98,13 @@ describe('相場', () => {
   })
   it('スマホの検索は、どの画面からでもメガネに出る', async () => {
     const t = await make()
-    await t.app.openPrices('シャンクス')
+    await t.app.openPrices(q('シャンクス'))
     expect(t.last()).toMatchObject({ kind: 'grid', title: '「シャンクス」' })
-    await t.app.openPrices('とても長い', 2)
+    await t.app.openPrices(q('とても長い'), 2)
     expect(t.last()).toMatchObject({ kind: 'page', title: '「とても長い」  3/19' })
     await t.go('back', 'back')
     expect(t.last().items[0]).toBe('スマホの検索「とても長い」  19件')
-    await t.app.openPrices('ない名前')
+    await t.app.openPrices(q('ない名前'))
     expect(t.last().text).toContain('見つかりませんでした')
     await t.go('back')
     expect(t.last().kind).toBe('grid')
@@ -99,7 +123,7 @@ describe('相場', () => {
     await b.go('press')
     expect(b.last().items).toHaveLength(3)
     await b.go('prev', 'press')
-    expect(b.last().text).toContain('名前か番号')
+    expect(b.last().text).toContain('番号を選んで')
   })
   it('読むのは1回だけ。1時間たったら読み直し、失敗したら前の価格を使う', async () => {
     const read = vi.fn(async () => all), t = await make(read)
