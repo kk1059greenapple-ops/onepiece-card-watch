@@ -1,4 +1,4 @@
-// 相場の画面の流れ：入口 → パックの種類 → パック → 色 → カードの一覧 → 1枚の価格。スマホの検索結果からも入る
+// 相場の画面の流れ：入口 → パックの種類 → パック → 色 → カードの一覧 → 1枚の価格。番号で選ぶ時は、入口 → OPなど → 弾 → 10番ごと。スマホの検索結果からも入る
 import { COLORS, SHOPS, lastMove, moves, packs, search, stockText, yen, type Card, type Offer } from '../../docs/prices.js'
 import { fit, wrap } from './data'
 import { BODY_WIDTH, LINES, ROWS, ROW_WIDTH, type Input, type Screen } from './app'
@@ -41,7 +41,7 @@ const cardList = (title: string, list: Card[]): List => ({
 function numberList(title: string, inPack: Card[], pack: string, all: Card[]): List {
   const nos = new Set(inPack.map((x) => x.no)), list = all.filter((x) => (x.no ? nos.has(x.no) : x.packs.includes(pack)))
   const from = (x: Card) => (x.packs.includes(pack) ? '' : /\d/.test(x.packs[0] ?? '') ? `[${x.packs[0].toUpperCase()}]` : '[別]')
-  const head = `${pack.toUpperCase()}-`, sorted = [...list].sort((a, b) => a.no.localeCompare(b.no) || (b.buy ?? 0) - (a.buy ?? 0))
+  const head = pack === 'promo' ? 'P-' : `${pack.toUpperCase()}-`, sorted = [...list].sort((a, b) => a.no.localeCompare(b.no) || (b.buy ?? 0) - (a.buy ?? 0))
   const tens = new Map<number, Card[]>()
   for (const x of sorted) {
     const k = x.no.startsWith(head) ? Math.floor((+x.no.slice(head.length) - 1) / 10) : Infinity
@@ -132,25 +132,36 @@ export class PriceView {
   private menu(all: Card[]): List {
     const groups = packs(all), { title, text, pack, no } = this.query, found = title ? search(all, text, [], 'buy', pack, no) : []
     return {
-      title: `カードの相場  ${all.length.toLocaleString('ja-JP')}枚`, size: groups.length + 1, at: title ? 0 : 1,
-      label: (i) => (i ? `${groups[i - 1].label}  ${groups[i - 1].packs.length}` : title ? `スマホの検索「${title}」  ${found.length}件` : 'スマホで検索する'),
-      open: (i) => (i ? this.packList(all, groups[i - 1]) : cardList(`「${title}」`, found)),
+      title: `カードの相場  ${all.length.toLocaleString('ja-JP')}枚`, size: groups.length + 2, at: title ? 0 : 1,
+      label: (i) => (i > 1 ? `${groups[i - 2].label}  ${groups[i - 2].packs.length}` : i ? '番号で選ぶ' : title ? `スマホの検索「${title}」  ${found.length}件` : 'スマホで検索する'),
+      open: (i) => (i > 1 ? this.packList(all, groups[i - 2]) : i ? this.kindList(all) : cardList(`「${title}」`, found)),
+    }
+  }
+
+  /** 番号で選ぶ：OP・EB・PRB・ST・P → 弾 → 10番ごと → カード。 */
+  private kindList(all: Card[]): List {
+    const kinds = packs(all).filter((g) => /\d/.test(g.packs[0][0])), promo = all.filter((x) => x.no.startsWith('P-'))
+    return {
+      title: '番号で選ぶ', size: kinds.length + (promo.length ? 1 : 0), at: 0,
+      label: (i) => (kinds[i] ? `${kinds[i].packs[0][0].replace(/\d/g, '').toUpperCase()}  ${kinds[i].label}` : 'P  プロモ'),
+      open: (i) => {
+        if (!kinds[i]) return numberList('プロモ', promo, 'promo', all)
+        const sets = kinds[i].packs
+        return { title: `番号で選ぶ  ${kinds[i].label}`, size: sets.length, at: 0, label: (k) => sets[k][1], open: (k) => numberList(sets[k][1], search(all, '', [], 'buy', sets[k][0]), sets[k][0], all) }
+      },
     }
   }
 
   private packList(all: Card[], g: { label: string; packs: [string, string][] }): List {
-    return { title: g.label, size: g.packs.length, at: 0, label: (i) => g.packs[i][1], open: (i) => this.colorList(search(all, '', [], 'buy', g.packs[i][0]), g.packs[i][1], g.packs[i][0], all) }
+    return { title: g.label, size: g.packs.length, at: 0, label: (i) => g.packs[i][1], open: (i) => this.colorList(search(all, '', [], 'buy', g.packs[i][0]), g.packs[i][1]) }
   }
 
-  private colorList(list: Card[], name: string, pack: string, all: Card[]): List {
+  private colorList(list: Card[], name: string): List {
     const colors = COLORS.map((c) => [c, list.filter((x) => x.color.includes(c))] as const).filter(([, l]) => l.length)
-    if (colors.length < 2) colors.length = 0
-    const byNo = /\d/.test(pack) ? 1 : 0 // 番号で選べるのは、OP17 のような弾だけ
-    if (!colors.length && !byNo) return cardList(name, list)
+    if (colors.length < 2) return cardList(name, list)
     return {
-      title: name, size: colors.length + 1 + byNo, at: 0,
-      label: (i) => (i === 0 ? `すべて  ${list.length}枚` : i <= byNo ? '番号で選ぶ' : `${colors[i - 1 - byNo][0]}  ${colors[i - 1 - byNo][1].length}枚`),
-      open: (i) => (i === 0 ? cardList(name, list) : i <= byNo ? numberList(name, list, pack, all) : cardList(`${colors[i - 1 - byNo][0]} ${name}`, colors[i - 1 - byNo][1])),
+      title: name, size: colors.length + 1, at: 0, label: (i) => (i ? `${colors[i - 1][0]}  ${colors[i - 1][1].length}枚` : `すべて  ${list.length}枚`),
+      open: (i) => (i ? cardList(`${colors[i - 1][0]} ${name}`, colors[i - 1][1]) : cardList(name, list)),
     }
   }
 
