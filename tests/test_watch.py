@@ -3,7 +3,7 @@ import os
 import sys
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from unittest import mock
 
@@ -101,6 +101,16 @@ class Updating(unittest.TestCase):
             state, messages = watch.update(state, got(errors=errors), self.day)
             counts.append(len(messages))
         self.assertEqual(counts, [0, 0, 1, 0, 1])
+
+
+    def test_record_for_glasses(self):
+        self.assertEqual(self.state["news"][0]["date"], "2026-12-24")
+        now = datetime(2027, 1, 2, 8, 7, tzinfo=watch.JST)
+        for number in range(40):
+            watch.record(self.state, [f"📰 {number}"], now)
+        watch.record(self.state, [], now)
+        self.assertEqual(self.state["checked_at"], "2027-01-02T08:07+09:00")
+        self.assertEqual((len(self.state["notices"]), self.state["notices"][-1]["text"]), (30, "📰 39"))
 
 
 class Running(unittest.TestCase):

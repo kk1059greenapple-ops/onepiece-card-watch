@@ -33,6 +33,7 @@ DETAIL_DAYS = 90         # 発売からこの日数までは商品ページも�
 WAIT_SECONDS = 2         # 同じサイトへの間隔
 FAILS_BEFORE_ALERT = 3   # 続けて何回失敗したら知らせるか
 SEEN_LIMIT = 1000
+NOTICE_LIMIT = 30        # メガネで見返せる通知の数
 LINE_URL = "https://api.line.me/v2/bot/message/push"
 TEXT_LIMIT = 4800         # LINEの吹き出し1つは5000文字まで
 BUBBLE_LIMIT = 5         # 1通に入る吹き出しの数
@@ -272,6 +273,7 @@ def update(old, got, today):
                 if key not in known_news:
                     messages.append(f"📢 公式のお知らせ\n{item['title']}\n{item['url']}")
         remember(state["news_seen"], keys)
+        state["news"] = got["news"]   # メガネ（g2/）で見る分
         state["ready"]["news"] = True
 
     if got["rss"] is not None:
@@ -297,6 +299,14 @@ def update(old, got, today):
         lines = [f"・{show_day(day)} {title}" for day, title in coming] or ["・なし"]
         messages.insert(0, "👀 見張りを始めました\nこれからの発売予定\n" + "\n".join(lines))
     return state, messages
+
+
+def record(state, messages, now):
+    """メガネで見る分：確認した時刻と、最近の通知。毎回記録が変わるので、クラウドの定時実行が休止されない。"""
+    stamp = now.isoformat(timespec="minutes")
+    state["checked_at"] = stamp
+    state["last_checked"] = now.date().isoformat()
+    state["notices"] = (state.get("notices", []) + [{"at": stamp, "text": m} for m in messages])[-NOTICE_LIMIT:]
 
 
 # ---------- 送信と保存 ----------
@@ -420,7 +430,7 @@ def main():
             print("\n\n".join(messages) or "送る内容はありません")
             return 0
         state["outbox"].extend(messages)
-        state["last_checked"] = today.isoformat()   # 毎日1回は記録が変わり、クラウドの定時実行が休止されない
+        record(state, messages, datetime.now(JST))
         save_state(path, state)
         try:
             flush(state, lambda b, k: send_line(account, b, k), lambda s: save_state(path, s))
