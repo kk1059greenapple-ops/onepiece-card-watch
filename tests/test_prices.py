@@ -1,4 +1,5 @@
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -84,6 +85,24 @@ class Prices(unittest.TestCase):
         for bad, key in ((data, "cd" * 32), (data[:-40] + b"x" + data[-39:], KEY)):
             with self.assertRaises(ValueError):
                 prices.unlock(bad, key)
+
+    def test_refused_day_is_left_alone(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(prices.os.environ, {"PRICE_KEY": KEY}), \
+                mock.patch.object(sys, "argv", ["prices.py", "--out", folder]):
+            with mock.patch.object(prices, "Fetcher", lambda: self.fetch(op01=prices.Refused("HTTP 403"))):
+                self.assertRaises(SystemExit, prices.main)
+                self.assertEqual(len(self.urls), 1)
+                self.urls.clear()
+                prices.main()
+                self.assertEqual(self.urls, [])
+            (Path(folder) / "refused.txt").unlink()
+            with mock.patch.object(prices, "Fetcher", lambda: self.fetch()):
+                prices.main()
+                value = prices.unlock((Path(folder) / "prices.bin").read_bytes(), KEY)
+                self.assertEqual(([s["id"] for s in value["sets"]], value["colors"]), (["op01", "op02"], {"OP01-001": "赤/緑"}))
+                self.urls.clear()
+                prices.main()   # 20時間たつまでは読まない
+                self.assertEqual(self.urls, [])
 
     def test_http_refusal_codes(self):
         error = prices.urllib.error.HTTPError("u", 403, "", {}, None)

@@ -6,7 +6,8 @@
   python3 prices.py --probe              1ページだけ読めるか試す（保存しない）
 
 - 価格は無断転載にならないよう、鍵（環境変数 PRICE_KEY）を持つ人だけが読める形で置く。ログにも価格を出さない。
-- 1ページごとに5秒あける。断られたら（401・403・429・503）すぐ止め、回避はしない。
+- 1ページごとに5秒あける。断られたら（401・403・429・503）すぐ止めて1日は読まない。回避はしない。
+- クラウド（GitHub）からは断られるので（2027-01-01）、Macで動かす（scripts/setup_prices.sh）。
 - 自動取得を禁止している店は読まない（カードラッシュなど）。
 """
 import argparse
@@ -250,9 +251,15 @@ def main():
     if not options.force and old and datetime.fromisoformat(now) - datetime.fromisoformat(old["at"]) < timedelta(hours=DUE_HOURS):
         print("前回から20時間たっていないので、今回は読みません")
         return 0
+    stop = options.out / "refused.txt"
+    if stop.exists() and datetime.fromisoformat(now) - datetime.fromisoformat(stop.read_text().strip()) < timedelta(hours=24):
+        print("遊々亭に断られてから1日たっていないので、読みません")
+        return 0
+    options.out.mkdir(parents=True, exist_ok=True)
     try:
         sets, fails = read_shop(fetch, old, now)
     except Refused as error:
+        stop.write_text(now)
         sys.exit(f"遊々亭に断られたので止めました（{error}）。前回の価格を残します。")
     except (OSError, ValueError) as error:
         sys.exit(f"保存しませんでした（{type(error).__name__}: {error if isinstance(error, ValueError) else ''}）")
@@ -264,7 +271,6 @@ def main():
         sys.exit("カードの数が前回より大きく減ったので保存しませんでした")
     colors, done, colors_at = read_colors(fetch, old, sets, now)
     value = {"v": 1, "at": now, "sets": sets, "colors": colors, "series_done": done, "colors_at": colors_at}
-    options.out.mkdir(parents=True, exist_ok=True)
     replace(target, lock(value, key))
     replace(options.out / "meta.json", json.dumps({"at": now}).encode())
     buys = sum(c[6] is not None for s in sets for c in s["cards"])
