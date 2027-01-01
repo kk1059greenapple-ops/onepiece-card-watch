@@ -21,30 +21,88 @@ export const fold = (s) => s.normalize('NFKC').toUpperCase()
 
 export const COLORS = ['赤', '緑', '青', '紫', '黒', '黄']
 
-/** 1枚ずつの形に直す。buy・sell は円（無ければ null）。 */
-export function cards(data) {
+export const SHOPS = { otachu: 'おたちゅう。', fullahead: 'フルアヘッド', yuyutei: '遊々亭' }
+const KINDS = { base: '', para: 'パラレル', sp: 'SP', super: 'スーパーパラレル', crew: '海賊団スーパーパラレル' }
+const BASE = /^(SEC|SR|R|UC|C|L|P|TR)$/
+
+/**
+ * 店ごとの書き方を、共通の種類に直す。確かでないものは ''（ほかの店と組にしない）。
+ * おたちゅう。の「P」は、プロモの通常版と別の弾のパラレルの両方に使われるので決めない。
+ */
+export function kindOf(shop, rarity, note) {
+  if (shop === 'otachu') {
+    if (/^(SEC|SR|R|UC|C|L)P$/.test(rarity)) return 'para'
+    return { SP: 'sp', コミパラ: 'super' }[rarity] ?? (BASE.test(rarity) && rarity !== 'P' ? 'base' : '')
+  }
+  if (shop === 'fullahead') {
+    return { '': BASE.test(rarity) ? 'base' : '', パラレル: 'para', スペシャルカード: 'sp', スーパーパラレル: 'super', 'スーパーパラレル・コミック背景': 'super', リーダースーパーパラレル: 'super', 海賊団パラレルカード: 'crew' }[note] ?? ''
+  }
+  if (rarity === 'SP') return ['', 'パラレル'].includes(note) ? 'sp' : ''
+  return { '': BASE.test(rarity) ? 'base' : '', パラレル: 'para', スーパーパラレル: 'super', 'パラレル・スーパーパラレル': 'super', 海賊団スーパーパラレル: 'crew', 'パラレル・海賊団スーパーパラレル': 'crew' }[note] ?? ''
+}
+
+/** 保存された形（v1＝遊々亭、v2＝クラウドの2店）を、店ごとの1行にそろえる。 */
+function rows(data) {
+  if (data.v === 2) {
+    return Object.entries(data.shops).flatMap(([shop, s]) => s.cards.map(([id, no, rarity, title, note, buy, sell, stock, date, setId]) => ({
+      shop, no, rarity, title, note, buy, sell, stock, at: s.at, date, setId, set: data.names[setId] ?? setId.toUpperCase(),
+      url: shop === 'otachu' ? 'https://otachu-akiba.com/1gocard/buying_price/onepiececard/' : `https://fullahead-onepiece-cardgame.com/shopdetail/${id.padStart(12, '0')}/`,
+    })))
+  }
   return data.sets.flatMap((s) => s.cards.map(([id, no, rarity, name, sell, stock, buy]) => {
-    const set = s.id.startsWith('promo') ? `プロモ ${s.name}` : s.name
-    return { id, no, rarity, name, sell, stock, buy, set, setId: s.id, at: s.at, color: data.colors[no] ?? '', key: fold(`${no} ${name} ${rarity} ${s.name}`) }
+    const notes = no ? [...name.matchAll(/[(（]([^()（）]*)[)）]/g)].map((m) => m[1]) : []
+    return {
+      shop: 'yuyutei', no, rarity, title: no ? name.replace(/[(（][^()（）]*[)）]/g, '').trim() || name : name, note: notes.join('・'), buy, sell, stock, at: s.at, date: '', setId: s.id,
+      set: s.id.startsWith('promo') ? `プロモ ${s.name}` : s.name, url: `https://yuyu-tei.jp/${sell === null ? 'buy' : 'sell'}/opc/card/${s.id}/${id}`,
+    }
   }))
 }
 
+/**
+ * 何店分かの価格を1枚ずつにまとめる。番号と種類が同じで、どの店にも1枚ずつしかない時だけ組にする。
+ * 買取が別の店の売値の2倍を超える時は、違うカードとみて組にしない。
+ */
+export function cards(...all) {
+  const found = new Map(), colors = Object.assign({}, ...all.map((d) => d.colors)), out = []
+  for (const r of all.flatMap(rows)) {
+    r.kind = r.no && kindOf(r.shop, r.rarity, r.note)
+    const k = r.kind ? `${r.no}|${r.kind}` : Symbol()
+    found.set(k, [...(found.get(k) ?? []), r])
+  }
+  const top = (list, n, f) => { const v = list.map((r) => r[n]).filter((x) => x !== null); return v.length ? f(...v) : null }
+  const add = (list) => {
+    const x = list.find((r) => r.shop === 'yuyutei') ?? list.find((r) => r.shop === 'fullahead') ?? list[0]
+    const plain = list.find((r) => r.shop !== 'otachu' && BASE.test(r.rarity))?.rarity ?? x.rarity
+    const label = KINDS[x.kind] || (x.kind ? '' : x.note), name = label ? `${x.title}(${label})` : x.title, color = colors[x.no] ?? ''
+    out.push({
+      no: x.no, rarity: x.kind ? plain : x.rarity, name, set: x.set, color, offers: list, buy: top(list, 'buy', Math.max), sell: top(list, 'sell', Math.min),
+      key: fold([x.no, name, x.kind === 'super' ? 'コミパラ' : '', ...list.flatMap((r) => [r.title, r.rarity, r.note, r.set])].join(' ')),
+    })
+  }
+  for (const list of found.values()) {
+    const once = new Set(list.map((r) => r.shop)).size === list.length
+    const odd = list.some((a) => a.buy !== null && list.some((b) => b.shop !== a.shop && b.sell !== null && a.buy > b.sell * 2))
+    if (once && !odd) add(list)
+    else list.forEach((r) => add([r]))
+  }
+  return out
+}
+
 export const SORTS = {
+  buy: (a, b) => (b.buy ?? -1) - (a.buy ?? -1) || (b.sell ?? 0) - (a.sell ?? 0),
   high: (a, b) => (b.sell ?? b.buy ?? 0) - (a.sell ?? a.buy ?? 0),
   low: (a, b) => (a.sell ?? a.buy ?? 0) - (b.sell ?? b.buy ?? 0),
-  buy: (a, b) => (b.buy ?? -1) - (a.buy ?? -1),
-  no: (a, b) => (a.no || '～').localeCompare(b.no || '～') || SORTS.high(a, b),
+  no: (a, b) => (a.no || '～').localeCompare(b.no || '～') || SORTS.buy(a, b),
 }
 
 /** 空白で区切った言葉を全部含み、選んだ色を全部持つカード。「赤」「赤色」だけの言葉は色としても探す。 */
-export function search(all, text, colors = [], sort = 'high') {
+export function search(all, text, colors = [], sort = 'buy') {
   const words = text.normalize('NFKC').split(/\s+/).filter(Boolean).map((w) => ({ key: fold(w), color: COLORS.find((c) => w === c || w === `${c}色`) })).filter((w) => w.key)
   if (!words.length && !colors.length) return []
   return all.filter((x) => colors.every((c) => x.color.includes(c)) && words.every((w) => x.key.includes(w.key) || (w.color && x.color.includes(w.color)))).sort(SORTS[sort])
 }
 
 export const yen = (n) => `${n.toLocaleString('ja-JP')}円`
-export const stockText = (x) => (x.sell === null ? '' : x.stock === '×' ? '売り切れ' : /^\d+$/.test(x.stock) ? `残り${x.stock}` : x.stock === '◯' ? '在庫あり' : '')
-export const shopUrl = (x) => `https://yuyu-tei.jp/${x.sell === null ? 'buy' : 'sell'}/opc/card/${x.setId}/${x.id}`
+export const stockText = (r) => (r.sell === null ? '' : r.stock === '×' ? '売切' : /^\d+$/.test(r.stock) ? `残り${r.stock}` : r.stock === '◯' ? '在庫あり' : '')
 /** 「2027-01-02T07:10+09:00」→「1/2 7:10」 */
 export const when = (at) => `${+at.slice(5, 7)}/${+at.slice(8, 10)} ${+at.slice(11, 13)}:${at.slice(14, 16)}`

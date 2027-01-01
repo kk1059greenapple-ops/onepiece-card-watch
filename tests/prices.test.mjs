@@ -2,39 +2,61 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { test } from 'node:test'
-import { cards, search, shopUrl, stockText, unlock, when } from '../docs/prices.js'
+import { cards, kindOf, search, stockText, unlock, when } from '../docs/prices.js'
 
 const KEY = 'ab'.repeat(32), AT = '2027-01-02T07:10+09:00'
-const data = {
-  at: AT, colors: { 'OP01-001': '赤', 'OP02-002': '赤/緑', 'P-001': '青' },
+const yuyu = {
+  v: 1, at: AT, colors: { 'OP01-001': '赤', 'OP02-002': '赤/緑', 'P-001': '青' },
   sets: [{ id: 'op01', name: '[OP01]ROMANCE DAWN', at: AT, cards: [['1', 'OP01-001', 'L', 'ロロノア・ゾロ', 300, '◯', 50], ['2', 'OP01-001', 'P-L', 'ロロノア・ゾロ(パラレル)', 9000, '×', 5000]] },
     { id: 'op02', name: '[OP02]頂上決戦', at: AT, cards: [['3', 'OP02-002', 'SR', 'モンキー・D・ルフィ', 800, '2', null]] },
     { id: 'promo-100', name: '[P-001]〜[P-100]', at: AT, cards: [['4', 'P-001', 'P', '赤髪のシャンクス', null, '', 70]] }],
 }
-const all = cards(data), ids = (...a) => search(all, ...a).map((x) => x.id)
+const o = (no, rarity, title, buy, note = '') => ['o1', no, rarity, title, note, buy, null, '', '2026-12-28', 'op01']
+const f = (no, rarity, title, sell, note = '', stock = '3') => ['77', no, rarity, title, note, null, sell, stock, '', 'op01']
+const cloud = (otachu, fullahead) => ({ v: 2, at: AT, names: { op01: '[OP01]ROMANCE DAWN' }, colors: {}, shops: { otachu: { at: AT, cards: otachu }, fullahead: { at: AT, cards: fullahead } } })
+const all = cards(yuyu), names = (...a) => search(all, ...a).map((x) => x.name)
+const ZORO = 'ロロノア・ゾロ', PARA = 'ロロノア・ゾロ(パラレル)', LUFFY = 'モンキー・D・ルフィ', SHANKS = '赤髪のシャンクス'
 
 test('Python で暗号化したものを開ける。違う鍵では開けない', async () => {
-  const out = execFileSync('python3', ['-c', 'import sys,json,prices; sys.stdout.buffer.write(prices.lock(json.load(sys.stdin),sys.argv[1]))', KEY], { input: JSON.stringify(data), cwd: new URL('..', import.meta.url) })
+  const out = execFileSync('python3', ['-B', '-c', 'import sys,json,prices; sys.stdout.buffer.write(prices.lock(json.load(sys.stdin),sys.argv[1]))', KEY], { input: JSON.stringify(yuyu), cwd: new URL('..', import.meta.url) })
   const bytes = new Uint8Array(out)
-  assert.deepEqual(await unlock(bytes, KEY), data)
+  assert.deepEqual(await unlock(bytes, KEY), yuyu)
   await assert.rejects(unlock(bytes, 'cd'.repeat(32)), /鍵が違う/)
 })
 test('名前・番号・色で探せる', () => {
-  assert.deepEqual(ids('ぞろ'), ['2', '1'])
-  assert.deepEqual(ids('ゾロ パラレル'), ['2'])
-  assert.deepEqual(ids('ｏｐ０１００１', [], 'low'), ['1', '2'])
-  assert.deepEqual(ids('OP02-002'), ['3'])
-  assert.deepEqual(ids('モンキーDルフィ'), ['3'])
-  assert.deepEqual(ids('', ['赤', '緑']), ['3'])
-  assert.deepEqual(ids('赤'), ['2', '3', '1', '4']) // 色が赤か、名前に赤が入る
-  assert.deepEqual(ids('青色'), ['4'])
-  assert.deepEqual(ids(''), [])
-  assert.deepEqual(ids('・'), [])
-  assert.deepEqual(ids('赤', [], 'buy'), ['2', '4', '1', '3'])
+  assert.deepEqual(names('ぞろ'), [PARA, ZORO])
+  assert.deepEqual(names('ゾロ パラレル'), [PARA])
+  assert.deepEqual(names('ｏｐ０１００１', [], 'low'), [ZORO, PARA])
+  assert.deepEqual(names('モンキーDルフィ'), [LUFFY])
+  assert.deepEqual(names('', ['赤', '緑']), [LUFFY])
+  assert.deepEqual(names('赤'), [PARA, SHANKS, ZORO, LUFFY]) // 色が赤か、名前に赤が入る
+  assert.deepEqual(names('青色'), [SHANKS])
+  assert.deepEqual([names(''), names('・')], [[], []])
+})
+test('番号と種類が同じカードは3店を1枚にまとめる', () => {
+  const x = search(cards(cloud([o('OP01-001', 'LP', 'ゾロ', 6000)], [f('OP01-001', 'L', 'ロロノア・ゾロ', 8000, 'パラレル')]), yuyu), 'OP01-001 パラレル')
+  assert.equal(x.length, 1)
+  assert.deepEqual([x[0].buy, x[0].sell, x[0].offers.length, x[0].color, x[0].rarity], [6000, 8000, 3, '赤', 'L'])
+})
+test('確かでないものは組にしない', () => {
+  // 同じ番号のSPが2枚ある店がある
+  assert.equal(cards(cloud([o('OP01-001', 'SP', 'ゾロ', 100, '絵A'), o('OP01-001', 'SP', 'ゾロ', 900, '絵B')], [f('OP01-001', 'L', 'ゾロ', 1500, 'スペシャルカード')])).length, 3)
+  // 種類が違う・決められない
+  assert.equal(cards(cloud([o('OP01-001', 'コミパラ', 'ゾロ', 100)], [f('OP01-001', 'L', 'ゾロ', 1500, '海賊団パラレルカード')])).length, 2)
+  assert.equal(cards(cloud([o('OP01-001', 'P', 'ゾロ', 100)], [f('OP01-001', 'L', 'ゾロ', 1500, 'パラレル')])).length, 2)
+  // 買取が別の店の売値の2倍を超える
+  assert.equal(cards(cloud([o('OP01-001', 'L', 'ゾロ', 5000)], [f('OP01-001', 'L', 'ゾロ', 30)])).length, 2)
+  // 番号の無いカード
+  assert.equal(cards(cloud([o('', '', 'ドン', 100)], [f('', '', 'ドン', 150)])).length, 2)
+})
+test('店ごとの種類の書き方', () => {
+  assert.deepEqual([['otachu', 'SECP', ''], ['otachu', 'P', ''], ['otachu', 'フラシ', ''], ['fullahead', 'SR', 'スーパーパラレル・コミック背景'], ['fullahead', 'R', 'レア仕様'], ['yuyutei', 'P-L', 'パラレル・スーパーパラレル'], ['yuyutei', 'SP', 'パラレル'], ['yuyutei', 'P', '25周年エディション'], ['yuyutei', 'P-SR', '']].map((a) => kindOf(...a)),
+    ['para', '', '', 'super', '', 'super', 'sp', '', ''])
 })
 test('見せ方', () => {
-  assert.deepEqual(all.map(stockText), ['在庫あり', '売り切れ', '残り2', ''])
-  assert.equal(shopUrl(all[3]), 'https://yuyu-tei.jp/buy/opc/card/promo-100/4')
+  assert.deepEqual(all.map((x) => stockText(x.offers[0])), ['在庫あり', '売切', '残り2', ''])
+  assert.equal(all[3].offers[0].url, 'https://yuyu-tei.jp/buy/opc/card/promo-100/4')
+  assert.equal(cards(cloud([], [f('OP01-001', 'L', 'ゾロ', 1)]))[0].offers[0].url, 'https://fullahead-onepiece-cardgame.com/shopdetail/000000000077/')
   assert.equal(all[3].set, 'プロモ [P-001]〜[P-100]')
   assert.equal(when(AT), '1/2 7:10')
 })

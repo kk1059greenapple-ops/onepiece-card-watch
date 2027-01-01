@@ -20,9 +20,11 @@ input{width:100%;font-size:18px;padding:12px 14px;border:1px solid var(--line);b
 .row button[aria-pressed=true]{background:var(--on);color:var(--onink);border-color:var(--on)}
 .bar{display:flex;justify-content:space-between;align-items:center;margin-top:8px;color:var(--sub);font-size:14px}select{font-size:16px;padding:6px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
 main{padding:0 16px calc(env(safe-area-inset-bottom) + 24px)}ul{list-style:none;margin:0;padding:0}
-li a{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:12px 0;border-bottom:1px solid var(--line);color:inherit;text-decoration:none}
-.n{font-weight:600;overflow-wrap:anywhere}.s{color:var(--sub);font-size:13px}.p{grid-row:span 2;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-.p div{display:flex;justify-content:flex-end;gap:8px;align-items:baseline}.p span{font-size:12px;color:var(--sub)}.p b{font-size:17px}.p .b b{color:var(--buy)}
+li{padding:12px 0;border-bottom:1px solid var(--line)}
+.n{font-weight:600;overflow-wrap:anywhere}.s{color:var(--sub);font-size:13px}
+.p{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:6px;font-variant-numeric:tabular-nums}.p>div>span{font-size:12px;color:var(--sub)}
+.p a{display:block;padding:3px 0;color:inherit;text-decoration:none}.p a b{display:block;font-size:17px;line-height:1.3;font-weight:600}.p a small{color:var(--sub);font-size:12px}
+.p a:nth-of-type(1) b{font-size:20px;font-weight:700}.b a:nth-of-type(1) b{color:var(--buy)}
 #note{color:var(--sub);padding:20px 0;white-space:pre-line}#more{width:100%;padding:12px;margin-top:12px;font-size:16px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
 :focus-visible{outline:2px solid var(--buy);outline-offset:2px}[hidden]{display:none!important}
 </style>
@@ -31,25 +33,36 @@ li a{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:12px 0;bor
 <header>
 <input id="q" type="search" placeholder="名前・番号（例：ゾロ、OP01-025）" aria-label="カードの名前か番号" autocomplete="off" autocapitalize="off" autocorrect="off" enterkeyhint="search">
 <div class="row" id="colors" role="group" aria-label="色"></div>
-<div class="bar"><span id="count" aria-live="polite"></span><select id="sort" aria-label="並べ方"><option value="high">売値が高い順</option><option value="low">売値が安い順</option><option value="buy">買取が高い順</option><option value="no">番号順</option></select></div>
+<div class="bar"><span id="count" aria-live="polite"></span><select id="sort" aria-label="並べ方"><option value="buy">買取が高い順</option><option value="high">売値が高い順</option><option value="low">売値が安い順</option><option value="no">番号順</option></select></div>
 </header>
 <main><p id="note">価格を読んでいます…</p><ul id="list"></ul><button id="more" hidden>もっと見る</button></main>
 <script type="module">
-import { COLORS, cards, search, shopUrl, stockText, unlock, when, yen } from './prices.js'
-const DATA = new URLSearchParams(location.search).get('data') === 'local' ? './local/prices.bin' : 'https://raw.githubusercontent.com/kk1059greenapple-ops/onepiece-card-watch/prices/prices.bin'
+import { COLORS, SHOPS, cards, search, stockText, unlock, when, yen } from './prices.js'
+const BASE = 'https://raw.githubusercontent.com/kk1059greenapple-ops/onepiece-card-watch/'
+// クラウドの2店と、Macが読む遊々亭。別々に置いてあり、片方だけでも使える
+const DATA = new URLSearchParams(location.search).get('data') === 'local' ? ['./local/cloud.bin', './local/prices.bin'] : [`${BASE}prices-cloud/prices.bin`, `${BASE}prices/prices.bin`]
 const $ = (id) => document.getElementById(id), STEP = 50
-let all = [], found = [], shown = STEP, at = '', old = false
+let all = [], found = [], shown = STEP, times = '', old = false
 const chosen = new Set()
 
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e }
-function price(cls, label, n, none) { const d = el('div', cls); d.append(el('span', '', label), el('b', '', n === null ? none : yen(n))); return d }
+const day = (d) => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`
+/** 買取は高い順、売値は安い順に、店ごとの価格を並べる。店名を押すとその店のページを開く。 */
+function prices(x, name, cls, label) {
+  const box = el('div', cls), list = x.offers.filter((r) => r[name] !== null).sort((a, b) => (name === 'buy' ? b.buy - a.buy : a.sell - b.sell))
+  box.append(el('span', '', list.length ? label : `${label} －`))
+  for (const r of list) {
+    const a = el('a'), age = r.date || r.at
+    a.href = r.url; a.target = '_blank'; a.rel = 'noopener noreferrer'
+    a.append(el('b', '', yen(r[name])), el('small', '', [SHOPS[r.shop], name === 'buy' ? day(age) : stockText(r)].filter(Boolean).join('・')))
+    box.append(a)
+  }
+  return box
+}
 function item(x) {
-  const li = el('li'), a = el('a'), p = el('div', 'p')
-  a.href = shopUrl(x); a.target = '_blank'; a.rel = 'noopener noreferrer'
-  p.append(price('b', '買取', x.buy, '－'), price('', '売値', x.sell, '－'), el('span', '', stockText(x)))
-  const late = x.at.slice(0, 10) !== at.slice(0, 10) ? `${when(x.at)}の価格` : ''
-  a.append(el('div', 'n', x.name), p, el('div', 's', [x.no, x.rarity, x.color, x.set, late].filter(Boolean).join('・')))
-  li.append(a)
+  const li = el('li'), p = el('div', 'p'), note = x.offers.length === 1 && x.offers[0].shop === 'otachu' && x.offers[0].note
+  p.append(prices(x, 'buy', 'b', '買取'), prices(x, 'sell', '', '売値'))
+  li.append(el('div', 'n', x.name), el('div', 's', [...new Set([x.no, x.rarity, x.color, x.set, note && !x.name.includes(note) && note].filter(Boolean))].join('・')), p)
   return li
 }
 function draw() {
@@ -58,7 +71,7 @@ function draw() {
   const asked = $('q').value.trim() || chosen.size
   $('count').textContent = asked ? `${found.length}件` : `${all.length.toLocaleString()}枚から検索`
   $('note').hidden = found.length > 0
-  $('note').textContent = asked ? '見つかりませんでした。名前の一部や番号だけでも探せます。' : `遊々亭の買取・売値です（${when(at)} 時点${old ? '・前に読んだもの' : ''}）。\n買取は状態の良いカードの目安で、ほかのお店の価格とは違います。\nカードを押すと、お店のページで絵柄を確かめられます。`
+  $('note').textContent = asked ? '見つかりませんでした。名前の一部や番号だけでも探せます。' : `${times}${old ? '\n（通信できないので、前に読んだ価格です）' : ''}\n\n買取は美品の目安で、日付はその店が価格を決めた日か、読んだ日です。同じカードと確かめられないものは、店ごとに別々に出ます。\n価格を押すと、お店のページを開きます。`
 }
 function run() { if (!all.length) return; shown = STEP; found = search(all, $('q').value, [...chosen], $('sort').value); draw(); }
 
@@ -75,16 +88,16 @@ function readKey() {
   try { if (k) localStorage.setItem('priceKey', k); return k ?? localStorage.getItem('priceKey') } catch { return k }
 }
 /** 電波の弱い店内でも使えるよう、暗号化したままのものを端末に残す。 */
-async function load() {
+async function load(url) {
   const box = await globalThis.caches?.open('prices').catch(() => null)
   try {
-    const r = await fetch(DATA, { cache: 'no-cache', signal: AbortSignal.timeout(20000) })
+    const r = await fetch(url, { cache: 'no-cache', signal: AbortSignal.timeout(20000) })
     if (!r.ok) throw new Error()
-    await box?.put(DATA, r.clone()).catch(() => {})
+    await box?.put(url, r.clone()).catch(() => {})
     return await r.arrayBuffer()
   } catch {
-    const r = await box?.match(DATA)
-    if (!r) throw new Error('価格を読めませんでした。通信を確かめて、開き直してください。')
+    const r = await box?.match(url)
+    if (!r) return null
     old = true
     return r.arrayBuffer()
   }
@@ -92,8 +105,11 @@ async function load() {
 try {
   const key = readKey()
   if (!key) throw new Error('この端末には、価格を開く鍵がありません。\n最初にお渡ししたQRコードかリンクから開いてください。')
-  const data = await unlock(new Uint8Array(await load()), key)
-  at = data.at; all = cards(data); run()
+  const files = (await Promise.all(DATA.map(load))).filter(Boolean)
+  if (!files.length) throw new Error('価格を読めませんでした。通信を確かめて、開き直してください。')
+  const data = await Promise.all(files.map((f) => unlock(new Uint8Array(f), key)))
+  times = data.flatMap((d) => (d.v === 2 ? Object.entries(d.shops).map(([k, v]) => [k, v.at]) : [['yuyutei', d.at]])).map(([k, v]) => `${SHOPS[k]}（${k === 'otachu' ? '買取' : k === 'fullahead' ? '売値' : '買取・売値'}）：${when(v)} 時点`).join('\n')
+  all = cards(...data); run()
 } catch (e) { $('note').textContent = e.message || '価格を開けませんでした。' }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {})
 </script>

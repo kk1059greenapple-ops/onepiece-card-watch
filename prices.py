@@ -8,6 +8,7 @@
 - 価格は無断転載にならないよう、鍵（環境変数 PRICE_KEY）を持つ人だけが読める形で置く。ログにも価格を出さない。
 - 1ページごとに5秒あける。断られたら（401・403・429・503）すぐ止めて1日は読まない。回避はしない。
 - クラウド（GitHub）からは断られるので（2027-01-01）、Macで動かす（scripts/setup_prices.sh）。
+- クラウドから読める2店（おたちゅう。・フルアヘッド）は shops.py が読む。
 - 自動取得を禁止している店は読まない（カードラッシュなど）。
 """
 import argparse
@@ -118,7 +119,9 @@ class Fetcher:
         try:
             request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
             with urllib.request.urlopen(request, timeout=40) as response:
-                return response.read().decode("utf-8", "replace")
+                body = response.read()
+            charset = re.search(rb'charset=["\']?([\w-]+)', body[:3000])
+            return body.decode(charset.group(1).decode() if charset else "utf-8", "replace")
         except urllib.error.HTTPError as error:
             if error.code in REFUSED:
                 raise Refused(f"HTTP {error.code}") from None
