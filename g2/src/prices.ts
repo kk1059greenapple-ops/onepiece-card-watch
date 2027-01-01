@@ -1,0 +1,197 @@
+// 相場の画面の流れ：入口 → パックの種類 → パック → 色 → カードの一覧 → 1枚の価格。スマホの検索結果からも入る
+import { COLORS, SHOPS, lastMove, moves, packs, search, stockText, yen, type Card, type Offer } from '../../docs/prices.js'
+import { fit, wrap } from './data'
+import { BODY_WIDTH, LINES, ROWS, ROW_WIDTH, type Input, type Screen } from './app'
+
+type List = { title: string; size: number; at: number; label: (i: number) => string; open: (i: number) => List | string; card?: (i: number) => string }
+export type PriceIo = { read: () => Promise<Card[]>; hasKey: () => boolean; draw: (s: Screen) => void; leave: () => void; now: () => number }
+
+const FRESH = 3_600_000 // 1時間たったら、入り直した時に読み直す
+const day = (d: string) => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`
+const sign = (n: number) => `${n > 0 ? '+' : '-'}${yen(Math.abs(n))}`
+const bare = (n: number | null) => (n === null ? 'なし' : n.toLocaleString('ja-JP'))
+
+function side(x: Card, field: 'buy' | 'sell', label: string): string[] {
+  const list = x.offers.filter((r) => r[field] !== null).sort((a, b) => (field === 'buy' ? b.buy! - a.buy! : a.sell! - b.sell!))
+  const line = (r: Offer) => {
+    const m = lastMove(r, field)
+    return `${label} ${yen(r[field]!)}  ${SHOPS[r.shop]} ${field === 'buy' ? day(r.date || r.at) : stockText(r)}${m ? `（${day(m.day)}に${sign(m.diff)}）` : ''}`
+  }
+  return list.length ? list.map(line) : [`${label} なし`]
+}
+
+/** 1枚の全文：高く売れる店・安く買える店を先に、3か月の差を最後に。 */
+export function detail(x: Card): string {
+  const change = x.offers.flatMap((r) => (['buy', 'sell'] as const).flatMap((f) => {
+    const m = r[f] === null ? null : moves(r, f, 92)
+    return m?.diff ? [`${day(m.from)}から  ${SHOPS[r.shop]}の${f === 'buy' ? '買取' : '売値'} ${sign(m.diff)}`] : []
+  }))
+  return [x.name, [x.no, x.rarity, x.color, x.set].filter(Boolean).join(' '), ...side(x, 'buy', '買取'), ...side(x, 'sell', '売値'), ...change].join('\n')
+}
+
+const cardList = (title: string, list: Card[]): List => ({
+  title, size: list.length, at: 0, open: (i) => detail(list[i]),
+  label: (i) => `買${bare(list[i].buy)} 売${bare(list[i].sell)}  ${list[i].name} ${list[i].no}`,
+})
+
+export class PriceView {
+  private cards: Card[] | null = null
+  private at = 0
+  private stack: List[] = []
+  private page = -1 // 0以上なら1枚の全文を見ている
+  private note: 'loading' | 'error' | 'key' | 'hint' | null = null
+  private turn = 0
+  private query = ''
+  private reading: Promise<Card[]> | null = null
+
+  constructor(private io: PriceIo) {}
+
+  /** 先に読んでおく（入口を開いた時に待たせない）。失敗しても、開いた時にもう一度読む。 */
+  preload() {
+    if (this.io.hasKey()) void this.ready().catch(() => {})
+  }
+
+  forget() {
+    this.cards = this.reading = null
+  }
+
+  /** 読み終わった相場。1時間以内に読んでいれば、それを使う。 */
+  ready(): Promise<Card[]> {
+    if (this.cards && this.io.now() - this.at < FRESH) return Promise.resolve(this.cards)
+    const before = this.cards
+    const mine: Promise<Card[]> = this.reading ??= this.io.read().then((c) => {
+      if (this.reading === mine) {
+        this.cards = c
+        this.at = this.io.now()
+        this.reading = null
+      }
+      return c
+    }, (e) => {
+      if (this.reading === mine) this.reading = null
+      if (before) return before // 読み直せない時は、前に読んだ価格を使う
+      throw e
+    })
+    return mine
+  }
+
+  private say(note: NonNullable<PriceView['note']>, text: string) {
+    this.note = note
+    this.io.draw({ kind: 'message', text })
+  }
+
+  /** 相場の入口を開く。query があれば、スマホの検索結果まで進む。only があればその1枚を出す。 */
+  async open(query?: string, only?: number) {
+    const t = ++this.turn
+    if (query !== undefined) this.query = query.trim()
+    if (!this.io.hasKey()) return this.say('key', 'スマホのこのアプリの画面に、\n相場のQRコードのリンクを\n貼ってください（最初の1回だけ）\n\n2回押す：戻る')
+    if (!this.cards) this.say('loading', 'カードの相場を読んでいます…\n\n2回押す：戻る')
+    let all: Card[]
+    try {
+      all = await this.ready()
+    } catch {
+      if (t === this.turn) this.say('error', '相場を読めませんでした。\nスマホの通信か、貼ったリンクを\n確かめてください\n\n押す：もう一度\n2回押す：戻る')
+      return
+    }
+    if (t !== this.turn) return
+    this.stack = [this.menu(all)]
+    this.page = -1
+    if (query !== undefined && this.query) {
+      const found = this.stack[0].open(0) as List
+      if (found.size) {
+        this.stack.push(found)
+        if (only !== undefined && only < found.size) {
+          found.at = only
+          this.page = 0
+        }
+      } else return this.say('hint', `「${fit(this.query, 300)}」は見つかりませんでした\n\n2回押す：戻る`)
+    }
+    this.show()
+  }
+
+  private menu(all: Card[]): List {
+    const groups = packs(all), found = this.query ? search(all, this.query) : []
+    return {
+      title: `カードの相場  ${all.length.toLocaleString('ja-JP')}枚`, size: groups.length + 1, at: this.query ? 0 : 1,
+      label: (i) => (i ? `${groups[i - 1].label}  ${groups[i - 1].packs.length}` : this.query ? `スマホの検索「${this.query}」  ${found.length}件` : 'スマホで検索する'),
+      open: (i) => (i ? this.packList(all, groups[i - 1]) : cardList(`「${this.query}」`, found)),
+    }
+  }
+
+  private packList(all: Card[], g: { label: string; packs: [string, string][] }): List {
+    return { title: g.label, size: g.packs.length, at: 0, label: (i) => g.packs[i][1], open: (i) => this.colorList(search(all, '', [], 'buy', g.packs[i][0]), g.packs[i][1]) }
+  }
+
+  private colorList(list: Card[], name: string): List {
+    const colors = COLORS.map((c) => [c, list.filter((x) => x.color.includes(c))] as const).filter(([, l]) => l.length)
+    if (colors.length < 2) return cardList(name, list)
+    return {
+      title: name, size: colors.length + 1, at: 0, label: (i) => (i ? `${colors[i - 1][0]}  ${colors[i - 1][1].length}枚` : `すべての色  ${list.length}枚`),
+      open: (i) => (i ? cardList(`${colors[i - 1][0]} ${name}`, colors[i - 1][1]) : cardList(name, list)),
+    }
+  }
+
+  private get top() { return this.stack.at(-1)! }
+
+  private parts(): string[] {
+    const lines = wrap(this.top.open(this.top.at) as string, BODY_WIDTH)
+    return Array.from({ length: Math.ceil(lines.length / LINES) }, (_, i) => lines.slice(i * LINES, (i + 1) * LINES).join('\n'))
+  }
+
+  private show() {
+    this.note = null
+    const { title, size, at, label } = this.top
+    if (this.page >= 0) {
+      const parts = this.parts()
+      return this.io.draw({
+        kind: 'page', title: `${fit(title, 380)}  ${at + 1}/${size}`, body: parts[this.page],
+        footer: `${parts.length > 1 ? `${this.page + 1}/${parts.length}ページ  ` : ''}なぞる：${parts.length > 1 ? '続き・' : ''}前後  2回押す：戻る`,
+      })
+    }
+    const from = Math.floor(at / ROWS) * ROWS, pages = Math.ceil(size / ROWS)
+    this.io.draw({
+      kind: 'grid', title: `${fit(title, 400)}${pages > 1 ? `  ${from / ROWS + 1}/${pages}` : ''}`, cursor: at - from,
+      items: Array.from({ length: Math.min(ROWS, size - from) }, (_, i) => fit(label(from + i), ROW_WIDTH)),
+    })
+  }
+
+  input(i: Input) {
+    if (i === 'back') return this.back()
+    if (this.note) return this.note === 'error' && i === 'press' ? void this.open() : undefined
+    const list = this.top, d = i === 'next' ? 1 : -1
+    if (this.page >= 0) {
+      if (i === 'press') return
+      if (this.parts()[this.page + d] !== undefined) this.page += d
+      else if (list.at + d >= 0 && list.at + d < list.size) {
+        list.at += d
+        this.page = 0
+      } else return
+      return this.show()
+    }
+    if (i !== 'press') {
+      list.at = (list.at + d + list.size) % list.size
+      return this.show()
+    }
+    if (this.stack.length === 1 && list.at === 0 && !this.query) {
+      return this.say('hint', 'スマホのこのアプリの画面で、\n名前か番号を入れてください。\n結果がここに出ます\n\n2回押す：戻る')
+    }
+    const next = list.open(list.at)
+    if (typeof next === 'string') this.page = 0
+    else if (next.size) this.stack.push(next)
+    else return this.say('hint', '見つかりませんでした\n\n2回押す：戻る')
+    this.show()
+  }
+
+  private back() {
+    if (this.note === 'hint') return this.show()
+    if (this.note) {
+      this.turn++
+      return this.io.leave()
+    }
+    if (this.page >= 0) this.page = -1
+    else {
+      this.stack.pop()
+      if (!this.stack.length) return this.io.leave()
+    }
+    this.show()
+  }
+}

@@ -5,6 +5,8 @@ import {
 import { version } from '../app.json'
 import { App, BODY_WIDTH, ROWS, ROW_WIDTH, type Input, type Screen } from './app'
 import { read } from './data'
+import { phone } from './phone'
+import { readCards } from './store'
 
 const W = 576
 const MARK_ID = 2
@@ -74,7 +76,12 @@ async function flush() {
   }
 }
 
-const app = new App({ read, version, now: Date.now, draw: (s) => { wanted = s; void flush() }, exit: () => void bridge.shutDownPageContainer(1) })
+const key = await phone.key(bridge)
+const app = new App({
+  prices: () => readCards(key.now()), hasKey: () => key.now() !== '',
+  read, version, now: Date.now, draw: (s) => { wanted = s; void flush() }, exit: () => void bridge.shutDownPageContainer(1),
+})
+phone.start(app, key)
 
 // 1回なぞっただけで続けて届くことがあるので、少しの間は無視する
 const SWIPE_GAP = 300

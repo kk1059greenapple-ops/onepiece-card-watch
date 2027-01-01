@@ -1,5 +1,7 @@
 // 画面の流れ（メガネの部品には触らないので、そのままテストできる）
 // 最初の画面 → 一覧 → 全文。押す＝開く、2回押す＝戻る、なぞる＝選ぶ・続きを読む
+import type { Card } from '../../docs/prices.js'
+import { PriceView } from './prices'
 import { checked, fit, shelves, todayJst, wrap, type Shelf, type State } from './data'
 
 export type Screen =
@@ -7,27 +9,52 @@ export type Screen =
   | { kind: 'message'; text: string }
   | { kind: 'page'; title: string; body: string; footer: string }
 export type Input = 'press' | 'back' | 'next' | 'prev'
-export type Io = { read: () => Promise<State>; version: string; now: () => number; draw: (s: Screen) => void; exit: () => void }
+export type Io = { read: () => Promise<State>; version: string; now: () => number; draw: (s: Screen) => void; exit: () => void; prices: () => Promise<Card[]>; hasKey: () => boolean }
 
 export const ROWS = 9 // 一覧の1画面の行数
 export const LINES = 8 // 全文の1画面の行数
 export const ROW_WIDTH = 536
 export const BODY_WIDTH = 560
+const PRICES = 'カードの相場  買取・売値を調べる'
 const RELOAD = '読み直す'
 
 export class App {
-  private step: 'loading' | 'error' | 'home' | 'list' | 'page' = 'loading'
+  private step: 'loading' | 'error' | 'home' | 'list' | 'page' | 'prices' = 'loading'
   private state: State | null = null
   private all: Shelf[] = []
-  private home = 0
+  private home = 0 // 0 は相場、最後は読み直し、その間が見張りの一覧
   private at = 0
   private page = 0
   private turn = 0 // やめた後に届いた答えを捨てるための番号
 
-  constructor(private io: Io) {}
+  private prices: PriceView
+
+  constructor(private io: Io) {
+    this.prices = new PriceView({
+      read: io.prices, hasKey: io.hasKey, now: io.now, draw: (s) => this.step === 'prices' && io.draw(s),
+      leave: () => { this.home = 0; this.state ? this.showHome() : void this.load() },
+    })
+  }
+
+  /** スマホで検索した時・選んだ時・鍵を貼った時に呼ぶ。どの画面からでも相場へ移る。 */
+  openPrices(query?: string, only?: number) {
+    this.turn++
+    this.step = 'prices'
+    return this.prices.open(query, only)
+  }
+
+  /** スマホ側の一覧にも、メガネと同じものを使う。 */
+  cards() { return this.prices.ready() }
+
+  newKey() {
+    this.prices.forget()
+    return this.openPrices()
+  }
 
   async load() {
     this.step = 'loading'
+    this.prices.forget()
+    this.prices.preload()
     const t = ++this.turn
     this.io.draw({ kind: 'message', text: '見張りの記録を読んでいます…' })
     try {
@@ -44,11 +71,11 @@ export class App {
     }
   }
 
-  private get shelf() { return this.all[this.home] }
+  private get shelf() { return this.all[this.home - 1] }
 
   private showHome() {
     this.step = 'home'
-    const items = [...this.all.map((s) => `${s.name}  ${s.note}`), RELOAD].map((x) => fit(x, ROW_WIDTH))
+    const items = [PRICES, ...this.all.map((s) => `${s.name}  ${s.note}`), RELOAD].map((x) => fit(x, ROW_WIDTH))
     this.io.draw({ kind: 'grid', title: `ワンピカード  ${checked(this.state!, this.io.now())}  v${this.io.version}`, items, cursor: this.home })
   }
 
@@ -79,18 +106,20 @@ export class App {
   }
 
   input(i: Input) {
+    if (this.step === 'prices') return this.prices.input(i)
     if (i === 'back') return this.back()
     const d = i === 'next' ? 1 : -1
     switch (this.step) {
       case 'error':
         return i === 'press' ? void this.load() : undefined
       case 'home': {
-        const n = this.all.length + 1
+        const n = this.all.length + 2
         if (i !== 'press') {
           this.home = (this.home + d + n) % n
           return this.showHome()
         }
-        if (this.home === this.all.length) return void this.load()
+        if (this.home === 0) return void this.openPrices()
+        if (this.home === n - 1) return void this.load()
         this.at = 0
         if (this.shelf.items.length) return this.showList()
         this.step = 'list'
@@ -123,7 +152,7 @@ export class App {
     if (this.step === 'list') return this.showHome()
     if (this.step !== 'home' && this.state) { // 読み直しをやめた時は、前の記録に戻る
       this.turn++
-      this.home = Math.min(this.home, this.all.length)
+      this.home = Math.min(this.home, this.all.length + 1)
       return this.showHome()
     }
     this.io.exit()

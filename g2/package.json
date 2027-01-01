@@ -1,7 +1,7 @@
 {
   "name": "onepiece-card-g2",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5174",
@@ -11,11 +11,14 @@
   },
   "dependencies": {
     "@evenrealities/even_hub_sdk": "^0.0.16",
-    "@evenrealities/pretext": "^0.1.4"
+    "@evenrealities/pretext": "^0.1.4",
+    "@noble/ciphers": "^2.5.0",
+    "@noble/hashes": "^2.5.1"
   },
   "devDependencies": {
     "@evenrealities/evenhub-cli": "^0.3.2",
     "@evenrealities/evenhub-simulator": "^0.9.5",
+    "@types/node": "^26.6.12",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"

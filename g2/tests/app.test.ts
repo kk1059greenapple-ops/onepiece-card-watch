@@ -1,5 +1,6 @@
 import { getTextWidth } from '@evenrealities/pretext'
 import { describe, expect, it, vi } from 'vitest'
+import type { Card } from '../../docs/prices.js'
 import { App, BODY_WIDTH, LINES, ROWS, ROW_WIDTH, type Screen } from '../src/app'
 import { checked, compact, plain, shelves, todayJst, wrap, type Lottery, type State } from '../src/data'
 
@@ -15,12 +16,13 @@ const state = (o: Partial<State> = {}): State => ({
   news: [{ title: 'お知らせA', date: '2026-12-24', url: 'https://e/3' }], ...o,
 })
 const NOW = Date.parse('2027-01-01T22:00+09:00')
-async function make(read = async () => state()) {
+async function make(read = async () => state(), prices: () => Promise<Card[]> = async () => [], hasKey = false) {
   const shown: Screen[] = [], exit = vi.fn()
-  const app = new App({ read, version: '0', now: () => NOW, exit, draw: (s) => shown.push(s) })
+  const app = new App({ prices, hasKey: () => hasKey, read, version: '0', now: () => NOW, exit, draw: (s) => shown.push(s) })
   await app.load()
   const now = () => shown.at(-1)!
   const go = (...x: Parameters<App['input']>[0][]) => x.forEach((i) => app.input(i))
+  app.input('next') // 一番上は相場。見張りのテストは抽選から始める
   return { app, exit, now, go, items: () => (now() as Extract<Screen, { kind: 'grid' }>).items, cursor: () => (now() as Extract<Screen, { kind: 'grid' }>).cursor }
 }
 
@@ -64,13 +66,13 @@ describe('中身', () => {
 describe('操作', () => {
   it('開いて戻ると、見ていた所に印がある', async () => {
     const t = await make()
-    expect(t.items()).toHaveLength(5)
+    expect(t.items()).toHaveLength(6)
     t.go('next', 'press', 'next', 'press')
     expect(t.now()).toMatchObject({ kind: 'page', title: '発売予定  2/3' })
     t.go('next', 'next', 'back') // 最後の件で止まる
     expect(t.cursor()).toBe(2)
     t.go('back')
-    expect(t.cursor()).toBe(1)
+    expect(t.cursor()).toBe(2)
     t.go('back')
     expect(t.exit).toHaveBeenCalledOnce()
   })
@@ -97,19 +99,19 @@ describe('操作', () => {
     t.go('next', 'next', 'press')
     expect(t.now()).toMatchObject({ kind: 'message' })
     t.go('press', 'back')
-    expect(t.cursor()).toBe(2)
+    expect(t.cursor()).toBe(3)
     let ok = false
     const u = await make(async () => { if (!ok) throw new Error('x'); return state() })
     expect((u.now() as { text: string }).text).toContain('読めませんでした')
     ok = true
     u.go('press')
     await new Promise((r) => setTimeout(r))
-    expect(u.items()[0]).toContain('抽選')
+    expect(u.items()[1]).toContain('抽選')
     ok = false
     u.go('prev', 'press')
     await new Promise((r) => setTimeout(r))
     u.go('back') // 読み直しに失敗しても、前の記録に戻れる
-    expect(u.items()[0]).toContain('抽選')
+    expect(u.items()[1]).toContain('抽選')
     expect(u.exit).not.toHaveBeenCalled()
   })
 })
