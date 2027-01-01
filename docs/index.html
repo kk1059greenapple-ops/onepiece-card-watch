@@ -102,15 +102,27 @@ async function load(url) {
     return r.arrayBuffer()
   }
 }
-try {
-  const key = readKey()
-  if (!key) throw new Error('この端末には、価格を開く鍵がありません。\n最初にお渡ししたQRコードかリンクから開いてください。')
-  const files = (await Promise.all(DATA.map(load))).filter(Boolean)
-  if (!files.length) throw new Error('価格を読めませんでした。通信を確かめて、開き直してください。')
-  const data = await Promise.all(files.map((f) => unlock(new Uint8Array(f), key)))
-  times = data.flatMap((d) => (d.v === 2 ? Object.entries(d.shops).map(([k, v]) => [k, v.at]) : [['yuyutei', d.at]])).map(([k, v]) => `${SHOPS[k]}（${k === 'otachu' ? '買取' : k === 'fullahead' ? '売値' : '買取・売値'}）：${when(v)} 時点`).join('\n')
-  all = cards(...data); run()
-} catch (e) { $('note').textContent = e.message || '価格を開けませんでした。' }
+let loaded = 0, busy = false
+async function refresh() {
+  if (busy) return
+  busy = true
+  try {
+    const key = readKey()
+    if (!key) throw new Error('この端末には、価格を開く鍵がありません。\n最初にお渡ししたQRコードかリンクから開いてください。')
+    old = false
+    const files = (await Promise.all(DATA.map(load))).filter(Boolean)
+    if (!files.length) throw new Error('価格を読めませんでした。通信を確かめて、開き直してください。')
+    const data = await Promise.all(files.map((f) => unlock(new Uint8Array(f), key)))
+    times = data.flatMap((d) => (d.v === 2 ? Object.entries(d.shops).map(([k, v]) => [k, v.at]) : [['yuyutei', d.at]])).map(([k, v]) => `${SHOPS[k]}（${k === 'otachu' ? '買取' : k === 'fullahead' ? '売値' : '買取・売値'}）：${when(v)} 時点`).join('\n')
+    const more = shown
+    all = cards(...data); run()
+    if (loaded) { shown = more; draw() }
+    loaded = Date.now()
+  } catch (e) { if (!all.length) $('note').textContent = e.message || '価格を開けませんでした。' } finally { busy = false }
+}
+refresh()
+// 開いたままの画面に戻った時も、10分以上たっていれば最新にする（検索の言葉はそのまま）
+document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - loaded > 600000) refresh() })
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {})
 </script>
 </body>

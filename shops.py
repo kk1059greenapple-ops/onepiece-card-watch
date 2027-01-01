@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""GitHub Actions から読める2店の価格を1日1回読み、暗号化して保存する（.github/workflows/prices.yml）。
+"""GitHub Actions から読める2店の価格を読み（おたちゅう。は1日2回、フルアヘッドは1日1回）、暗号化して保存する（.github/workflows/prices.yml）。
 
   おたちゅう。秋葉原5号店 … 買取（1ページ） / フルアヘッド … 売値と在庫（弾ごとに48件ずつ）
 
-  python3 shops.py --out DIR            店ごとに、前回から20時間たっていれば読む（DIR/prices.bin を更新）
+  python3 shops.py --out DIR            店ごとに、前回から DUE の時間がたっていれば読む（DIR/prices.bin を更新）
   python3 shops.py --out DIR --force    時間に関係なく読む（断られて1日たっていない店は読まない）
 
 2店とも無断転載は不可と考え、暗号化したものだけを置く。ログに価格を出さない。断られたら回避しない。
@@ -135,6 +135,7 @@ def read_fullahead(fetch, old, now):
     return list(found.values()), {code[4:]: name for code, name in menu.items()}, fails
 
 
+DUE = {"otachu": 10}          # 1ページだけなので朝と夕方に読む。ほかの店は DUE_HOURS（1日1回）
 SHOPS = {"otachu": read_otachu, "fullahead": read_fullahead}
 
 
@@ -147,7 +148,7 @@ def update(fetch, old, now, force=False):
     shops, stops, names, changed, bad = dict(old.get("shops", {})), dict(old.get("stops", {})), dict(old.get("names", {})), False, False
     for shop, read in SHOPS.items():
         had = shops.get(shop, {})
-        if since(stops.get(shop), now) < timedelta(hours=24) or (not force and since(had.get("at"), now) < timedelta(hours=DUE_HOURS)):
+        if since(stops.get(shop), now) < timedelta(hours=24) or (not force and since(had.get("at"), now) < timedelta(hours=DUE.get(shop, DUE_HOURS))):
             print(f"{shop}: 今回は読みません")
             continue
         try:

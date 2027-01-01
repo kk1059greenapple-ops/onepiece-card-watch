@@ -81,6 +81,17 @@ class Shops(unittest.TestCase):
             self.assertEqual((len(calls), changed, bad), (1, False, False))   # 断られて1日は読まない
             self.assertEqual(shops.update(None, value, NEXT)[0]["stops"], {"a": NEXT})
 
+    def test_otachu_twice_and_fullahead_once_a_day(self):
+        read = []
+        fake = {name: (lambda fetch, had, now, name=name: (read.append((name, now[8:13])), ([], {}, []))[1]) for name in shops.SHOPS}
+        with unittest.mock.patch.object(shops, "SHOPS", fake):
+            value = {}
+            for day in (1, 2):
+                for hour in (6, 9, 12, 15, 18, 21):
+                    value = shops.update(None, value, f"2027-01-0{day}T{hour:02}:41+09:00")[0]
+        self.assertEqual(read, [("otachu", "01T06"), ("fullahead", "01T06"), ("otachu", "01T18"),
+                                ("otachu", "02T06"), ("fullahead", "02T06"), ("otachu", "02T18")])
+
     def test_short_list_is_not_saved(self):
         with self.assertRaises(ValueError):
             shops.read_otachu(lambda url: row("ロキ<br>OP17-119-SEC", "100", "1/1"), {}, NOW)
