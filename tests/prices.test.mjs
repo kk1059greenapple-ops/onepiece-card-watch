@@ -1,6 +1,7 @@
 // node --test tests/prices.test.mjs
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { cards, fold, keepNumber, kindOf, lastMove, moves, numberChoices, packs, pictureUrl, search, spot, stockText, unlock, when } from '../docs/prices.js'
 
@@ -129,4 +130,11 @@ test('番号は選択肢からも選べる', () => {
   assert.deepEqual(at('', '119'), ['OP05-119', 'OP17-119', 'OP17-119', 'OP17-119'])
   assert.deepEqual(at('op17', 'OP17-119'), ['OP17-119', 'OP17-119', 'OP17-119']) // 別のパックの同じ番号も出す
   assert.deepEqual([keepNumber('119', op17), keepNumber('OP17-119', any), keepNumber('OP17-002', numberChoices(list, 'op05')), keepNumber('', any), keepNumber('119', [])], ['OP17-119', '119', '', '', ''])
+})
+
+test('画面の版の番号がそろっている（ずれると、古い画面が残る）', () => {
+  const read = (f) => readFileSync(new URL(`../docs/${f}`, import.meta.url), 'utf8'), html = read('index.html')
+  const found = [read('sw.js').match(/'page-(\d+)'/), html.match(/prices\.js\?v=(\d+)/), html.match(/const VERSION = (\d+)/)].map((m) => m?.[1])
+  assert.ok(found[0])
+  assert.deepEqual(found, [found[0], found[0], found[0]])
 })

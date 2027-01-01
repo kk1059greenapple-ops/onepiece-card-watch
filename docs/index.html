@@ -44,7 +44,8 @@ details{margin-top:6px}summary{min-height:32px;display:flex;align-items:center;c
 </header>
 <main><p id="note">価格を読んでいます…</p><ul id="list"></ul><button id="more" hidden>もっと見る</button></main>
 <script type="module">
-import { COLORS, SHOPS, cards, keepNumber, lastMove, moves, numberChoices, packs, pictureUrl, search, spot, stockText, unlock, when, yen } from './prices.js'
+import { COLORS, SHOPS, cards, keepNumber, lastMove, moves, numberChoices, packs, pictureUrl, search, spot, stockText, unlock, when, yen } from './prices.js?v=7'
+const VERSION = 7
 const BASE = 'https://raw.githubusercontent.com/kk1059greenapple-ops/onepiece-card-watch/'
 // クラウドの2店と、Macが読む遊々亭。別々に置いてあり、片方だけでも使える
 const DATA = new URLSearchParams(location.search).get('data') === 'local' ? ['./local/cloud.bin', './local/prices.bin'] : [`${BASE}prices-cloud/prices.bin`, `${BASE}prices/prices.bin`]
@@ -134,7 +135,7 @@ function draw() {
   const asked = $('q').value.trim() || chosen.size || $('pack').value || $('no').value
   $('count').textContent = asked ? `${found.length}件` : `${all.length.toLocaleString()}枚から検索`
   $('note').hidden = found.length > 0
-  $('note').textContent = asked ? '見つかりませんでした。名前の一部や番号だけでも探せます。パック・番号・色を選んでいる時は、外してみてください。' : `${times}${old ? '\n（通信できないので、前に読んだ価格です）' : ''}\n\n買取は美品の目安で、日付はその店が価格を決めた日か、読んだ日です。同じカードと確かめられないものは、店ごとに別々に出ます。\n▲▼は前回の価格との差と、変わった日です。値動きは記録を始めた2027年1月1日からたまり、半年分まで見られます。\n価格を押すと、お店のページを開きます。`
+  $('note').textContent = asked ? '見つかりませんでした。名前の一部や番号だけでも探せます。パック・番号・色を選んでいる時は、外してみてください。' : `${times}${old ? '\n（通信できないので、前に読んだ価格です）' : ''}\n\n買取は美品の目安で、日付はその店が価格を決めた日か、読んだ日です。同じカードと確かめられないものは、店ごとに別々に出ます。\n▲▼は前回の価格との差と、変わった日です。値動きは記録を始めた2027年1月1日からたまり、半年分まで見られます。\n価格を押すと、お店のページを開きます。\n\n画面の版：${VERSION}`
 }
 function run() { if (!all.length) return; shown = STEP; found = search(all, $('q').value, [...chosen], $('sort').value, $('pack').value, $('no').value); draw(); }
 
@@ -212,7 +213,20 @@ async function refresh() {
 refresh()
 // 開いたままの画面に戻った時も、10分以上たっていれば最新にする（検索の言葉はそのまま）
 document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - loaded > 600000) refresh() })
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {})
+// 画面を直した時は自動で開き直す。探している途中なら、次にこの画面へ戻った時にする
+if ('serviceWorker' in navigator) {
+  const sw = navigator.serviceWorker
+  let first = !sw.controller, fresh = false
+  const reload = () => { if (fresh) location.reload() }
+  sw.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { reload(); reg.update().catch(() => {}) } })
+  }).catch(() => {})
+  sw.addEventListener('controllerchange', () => {
+    if (first) { first = false; return } // 初めて開いた時は、もう新しい
+    fresh = true
+    if (!$('q').value.trim() && !chosen.size && !$('pack').value && !$('no').value) reload()
+  })
+}
 </script>
 </body>
 </html>
