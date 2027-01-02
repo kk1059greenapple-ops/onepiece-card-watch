@@ -6,6 +6,7 @@ OUT="$HOME_DIR/prices"
 REPO="https://github.com/kk1059greenapple-ops/onepiece-card-watch.git"
 GH="$HOME/.local/bin/gh"; [ -x "$GH" ] || GH=$(command -v gh || echo /opt/homebrew/bin/gh)
 /usr/bin/python3 "$HOME_DIR/prices.py" --out "$OUT" || exit 1
+/usr/bin/python3 "$HOME_DIR/pictures.py" --out "$OUT" || true   # 新しいカードの絵柄を、写真で確かめる
 [ -f "$OUT/prices.bin" ] || exit 0
 cmp -s "$OUT/meta.json" "$OUT/pushed.json" && exit 0
 WORK=$(mktemp -d) || exit 1

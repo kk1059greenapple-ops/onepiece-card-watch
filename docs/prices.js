@@ -45,14 +45,14 @@ export function kindOf(shop, rarity, note) {
 function rows(data) {
   if (data.v === 2) {
     return Object.entries(data.shops).flatMap(([shop, s]) => s.cards.map(([id, no, rarity, title, note, buy, sell, stock, date, setId]) => ({
-      shop, no, rarity, title, note, buy, sell, stock, at: s.at, since: s.since ?? s.at, past: s.past?.[shop === 'otachu' ? [no, rarity, title, note].join('|') : id] ?? [], date, setId, set: data.names[setId] ?? setId.toUpperCase(),
+      shop, pid: id, no, rarity, title, note, buy, sell, stock, at: s.at, since: s.since ?? s.at, past: s.past?.[shop === 'otachu' ? [no, rarity, title, note].join('|') : id] ?? [], date, setId, set: data.names[setId] ?? setId.toUpperCase(),
       url: shop === 'otachu' ? 'https://otachu-akiba.com/1gocard/buying_price/onepiececard/' : `https://fullahead-onepiece-cardgame.com/shopdetail/${id.padStart(12, '0')}/`,
     })))
   }
   return data.sets.flatMap((s) => s.cards.map(([id, no, rarity, name, sell, stock, buy]) => {
     const notes = no ? [...name.matchAll(/[(（]([^()（）]*)[)）]/g)].map((m) => m[1]) : []
     return {
-      shop: 'yuyutei', no, rarity, title: no ? name.replace(/[(（][^()（）]*[)）]/g, '').trim() || name : name, note: notes.join('・'), buy, sell, stock, at: s.at, since: data.since ?? data.at, past: data.past?.[`${s.id}/${id}`] ?? [], date: '', setId: s.id,
+      shop: 'yuyutei', pid: `${s.id}/${id}`, no, rarity, title: no ? name.replace(/[(（][^()（）]*[)）]/g, '').trim() || name : name, note: notes.join('・'), buy, sell, stock, at: s.at, since: data.since ?? data.at, past: data.past?.[`${s.id}/${id}`] ?? [], date: '', setId: s.id,
       set: s.id.startsWith('promo') ? `プロモ ${s.name}` : s.name, url: `https://yuyu-tei.jp/${sell === null ? 'buy' : 'sell'}/opc/card/${s.id}/${id}`,
     }
   }))
@@ -77,8 +77,10 @@ function packOf(setId) {
  */
 export function cards(...all) {
   const found = new Map(), colors = Object.assign({}, ...all.map((d) => d.colors)), out = []
+  const pics = Object.assign({}, ...all.map((d) => d.pics))
   for (const r of all.flatMap(rows)) {
     r.kind = r.no && !/フルアート/.test(r.title) ? kindOf(r.shop, r.rarity, r.note) : ''
+    r.pics = pics[`${r.shop}|${r.pid}`] // お店の写真と同じ公式の絵柄（写真を見比べたもの）
     const k = r.kind ? `${r.no}|${r.kind}` : Symbol()
     found.set(k, [...(found.get(k) ?? []), r])
   }
@@ -99,56 +101,31 @@ export function cards(...all) {
     const once = new Set(list.map((r) => r.shop)).size === list.length
     const odd = list.some((a) => a.buy !== null && list.some((b) => b.shop !== a.shop && b.sell !== null && a.buy > b.sell * 2))
     const far = ['buy', 'sell'].some((n) => { const v = list.map((r) => r[n]).filter((p) => p !== null); return Math.max(...v) >= 1000 && Math.max(...v) > Math.min(...v) * 5 })
-    if (once && !odd && !far) add(list)
+    // 写真の絵柄が店どうしで違えば、別のカード
+    const seen = list.filter((r) => r.pics?.length), apart = seen.some((a) => seen.some((b) => !a.pics.some((m) => b.pics.includes(m))))
+    if (once && !odd && !far && !apart) add(list)
     else list.forEach((r) => add([r]))
   }
   // 同じ番号は同じカードなので、店ごとの書き方をまとめて、どの書き方でも名前で探せるようにする
   const called = new Map()
   for (const x of out) if (x.no) called.set(x.no, new Set([...(called.get(x.no) ?? []), ...x.offers.flatMap((r) => cardNames(r.title))]))
   for (const x of out) x.names = x.no ? [...called.get(x.no)].join('|') : ''
-  // 1つの店が、同じ番号・同じ弾で何種類のパラレルを売っているか（公式の絵柄より多い時は、位置を言い切らない）
-  const art = Object.assign({}, ...all.map((d) => d.art)), sold = new Map(), names = new Map()
-  const where = (x, r) => `${x.no}|${x.packs[0]}|${r.shop}`, fancy = (r) => /パラレル/.test(r.note) && !/PSA|鉛筆|スペシャルカード/.test(r.note) && r.rarity !== 'SP'
-  for (const x of out) for (const r of x.offers) if (x.no && fancy(r)) {
-    sold.set(where(x, r), (sold.get(where(x, r)) ?? 0) + 1)
-    if (r.shop !== 'otachu') { const k = `${x.no}|${x.packs[0]}`; names.set(k, (names.get(k) ?? new Set()).add(r.kind || r.note)) }
-  }
-  for (const x of out) x.place = x.no ? place(x, art[x.no], Math.max(0, ...['fullahead', 'yuyutei'].map((shop) => sold.get(where(x, { shop })) ?? 0)), names.get(`${x.no}|${x.packs[0]}`)?.size) : null
+  const art = Object.assign({}, ...all.map((d) => d.art))
+  for (const x of out) x.place = x.no ? place(x, art[x.no]) : null
   return out
 }
 
-const PACK = /^(op|eb|prb|st)\d+$/, PLAIN = /^(PSA\d+鑑定済み|未開封|開封済み?|限定収録|(OP|ST|EB|PRB)-\d+)$/
-const GENERAL = /^(パラレル|特別パラレル版?|コミック背景|プロモ|限定|プロモーションカード)$/
-
 /**
  * 公式カードリストで番号を検索した時の、何番目の絵柄か。art は [[絵柄の記号（通常版は空、p＝別の絵柄、r＝再録）, SPなら1, 弾か入手方法]]（公式の並び順）。
- * 戻り値：{ at: [0から数えた位置], total, sure }。sure でない時は「たぶん」。分からなければ null。
+ * お店の商品写真と公式の絵を見比べた結果（pictures.py の pics）だけで決める。「パラレル」などの言葉からの推測は、外れが多かったのでしない（2027-01-02）。
+ * 戻り値：{ at: [0から数えた位置], total }。同じ絵が2か所以上にあって決められない時は at が複数。写真で確かめていなければ null。
  */
-export function place(x, art, versions = 0, names = 0) {
-  if (!art) return null
-  const all = art.map((r, i) => ({ n: r[0], sp: r[1] === 1, from: r[2], i })), total = all.length
-  const named = x.offers.filter((r) => r.shop !== 'otachu'), r = named[0] ?? x.offers[0], pack = x.packs[0]
-  const done = (list, sure = true) => (list.length && list.length <= 3 && (list.length < total || total === 1) ? { at: list.map((v) => v.i), total, sure: sure && list.length === 1 } : null)
-  const parts = r.note.split('・').filter((p) => p && !PLAIN.test(p)), kind = kindOf(r.shop, r.rarity, parts.join('・'))
-  const other = /asia|アジア|中国|english|英語/i.test(`${r.title} ${r.note}`)
-  // プロモや海外版は、公式の「入手情報」に同じ言葉があるものだけ
-  if (!PACK.test(pack) || other) {
-    if (/^P-/.test(x.no) && kind === 'base' && !parts.length) return done(all.filter((v) => v.n === ''))
-    const words = parts.filter((p) => !GENERAL.test(p)).map(fold).filter((p) => p.length >= 5)
-    return done(all.filter((v) => !PACK.test(v.from) && words.some((w) => fold(v.from).includes(w) || w.includes(fold(v.from)))))
-  }
-  if (!named.length) { // おたちゅう。だけ：弾が分からないので、言い切るのは通常版だけ
-    if (kind === 'base') return done(all.filter((v) => v.n === ''))
-    if (kind === 'sp') return done(all.filter((v) => v.sp), false)
-    return kind ? done(all.filter((v) => !v.sp && v.n[0] === 'p' && v.from === pack), false) : null
-  }
-  const here = all.filter((v) => v.from === pack)
-  if (kind === 'sp' || /スペシャルカード/.test(r.note)) return done(here.filter((v) => v.sp))
-  if (kind === 'base') return done([(v) => v.n === '', (v) => v.n[0] === 'r', (v) => !v.sp].map((f) => here.filter(f)).find((l) => l.length) ?? [])
-  const art2 = /パラレル|描き下ろし/.test(r.note) ? here.filter((v) => !v.sp && v.n[0] === 'p') : here.filter((v) => !v.sp)
-  // 同じ弾にパラレルとスーパーパラレルが1枚ずつの時、公式はパラレルを先に並べている（8種類を目で確認、2027-01-01）
-  if (art2.length === 2 && names <= 2 && (kind === 'para' || kind === 'super')) return done([art2[kind === 'para' ? 0 : 1]], false)
-  return done(art2, versions <= art2.length)
+export function place(x, art) {
+  const seen = x.offers.filter((o) => o.pics?.length)
+  if (!art || !seen.length) return null
+  const list = art.map((r, i) => ({ n: r[0], from: r[2], i })).filter((v) => seen.every((o) => o.pics.includes(v.n))), own = list.filter((v) => x.packs.includes(v.from))
+  const best = own.length ? own : list // 再録などで同じ絵が2か所にある時は、その弾のもの
+  return best.length && best.length <= 3 ? { at: best.map((v) => v.i), total: art.length } : null
 }
 
 /** 「1段目の右」。スマホの公式ページは3列に並ぶ。 */

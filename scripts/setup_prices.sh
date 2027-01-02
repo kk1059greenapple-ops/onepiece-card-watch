@@ -13,7 +13,7 @@ mkdir -p "$HOME_DIR/prices" "$(dirname "$LOG")" "$HOME/Library/LaunchAgents"
 chmod 700 "$HOME_DIR"
 # 鍵は最初の1回だけ作る。作り直すと、スマホやメガネで開けなくなる
 [ -s "$HOME_DIR/price_key.txt" ] || (umask 077; openssl rand -hex 32 > "$HOME_DIR/price_key.txt")
-cp "$SRC/prices.py" "$HOME_DIR/prices.py"
+cp "$SRC/prices.py" "$SRC/shops.py" "$SRC/pictures.py" "$HOME_DIR/"
 cp "$SRC/scripts/run_prices.sh" "$HOME_DIR/run_prices.sh"
 TIMES=""; for h in $(seq 8 22); do TIMES="$TIMES<dict><key>Hour</key><integer>$h</integer><key>Minute</key><integer>41</integer></dict>"; done
 cat > "$PLIST" <<XML

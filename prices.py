@@ -333,9 +333,10 @@ def main():
     colors, done, colors_at = read_colors(fetch, old, sets, now)
     value = {"v": 1, "at": now, "sets": sets, "colors": colors, "series_done": done, "colors_at": colors_at,
              "since": old.get("since") or old.get("at") or now,
-             "past": track(old.get("past", {}), values(old.get("sets", [])), values(sets), now[:10])}
+             "past": track(old.get("past", {}), values(old.get("sets", [])), values(sets), now[:10]),
+             "pics": old.get("pics", {})}   # 写真を見比べた結果（pictures.py）
     replace(target, lock(value, key))
-    replace(options.out / "meta.json", json.dumps({"at": now}).encode())
+    replace(options.out / "meta.json", json.dumps({"at": now, "pics": len(value["pics"])}).encode())
     buys = sum(c[6] is not None for s in sets for c in s["cards"])
     plain = sum(bool(c[1]) and c[1] not in colors for s in sets for c in s["cards"])
     changed = sum(rows[-1][0] == now[:10] for rows in value["past"].values())

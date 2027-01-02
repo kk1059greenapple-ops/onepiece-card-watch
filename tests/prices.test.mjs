@@ -83,22 +83,23 @@ test('パックで絞れる', () => {
   assert.deepEqual([sp.length, sp[0].packs], [1, ['op01']])
   assert.equal(pictureUrl('OP17-119'), 'https://www.onepiece-cardgame.com/cardlist/?freewords=OP17-119')
 })
-test('公式ページの何番目の絵柄か', () => {
-  const art = { 'OP01-001': [['', 0, 'op01'], ['p1', 0, 'op01'], ['p2', 0, 'op01'], ['p3', 0, 'op02'], ['p5', 0, 'プレミアムカードコレクション 25周年エディション'], ['r1', 0, 'op02'], ['p4', 1, 'op05']] }
-  const at = (rows, title) => { const d = cloud([], rows); d.art = art; const x = cards(d).find((v) => v.name.includes(title)); return x.place && [x.place.at, x.place.sure] }
-  const in2 = (row, set) => { row[9] = set; return row }
-  assert.deepEqual(at([f('OP01-001', 'L', 'ゾロ', 1)], 'ゾロ'), [[0], true])
-  const two = [f('OP01-001', 'L', 'ゾロ', 1, 'パラレル'), f('OP01-001', 'L', 'ゾロ', 9, 'スーパーパラレル・コミック背景')]
-  assert.deepEqual([at(two, '(パラレル)'), at(two, 'スーパー')], [[[1], false], [[2], false]])
-  // 公式より多くの種類を売っている店があれば、候補だけを出す
-  assert.deepEqual(at([...two, f('OP01-001', 'L', 'ゾロ', 9, 'ゴールドスーパーパラレル')], '(パラレル)'), [[1, 2], false])
-  assert.deepEqual(at([in2(f('OP01-001', 'L', 'ゾロ', 1, 'スペシャルカード'), 'op05')], 'SP'), [[6], true])
-  assert.deepEqual(at([in2(f('OP01-001', 'L', 'ゾロ', 1), 'op02')], 'ゾロ'), [[5], true]) // 再録の通常版
-  assert.deepEqual(at([in2(f('OP01-001', 'L', 'ゾロ', 1, 'パラレル'), 'op02')], 'パラレル'), [[3], true])
-  assert.deepEqual(at([in2(f('OP01-001', 'L', 'ゾロ', 1, '限定収録・コミック背景・25周年エディション'), 'gss')], '25周年'), [[4], true])
-  assert.equal(at([in2(f('OP01-001', 'L', 'ゾロ', 1, 'スタンダードバトル'), 'pretc')], 'バトル'), null)
-  assert.equal(at([f('OP01-001', 'L', 'ゾロ', 1, 'アジア版・パラレル')], 'アジア'), null)
+test('公式ページの何番目の絵柄かは、写真で確かめたものだけ出す', () => {
+  const art = { 'OP01-001': [['', 0, 'op01'], ['p1', 0, 'op01'], ['p2', 0, 'op01'], ['r1', 0, 'op02'], ['p4', 1, 'op05']] }
+  const at = (rows, pics = {}) => { const d = cloud([], rows); d.art = art; d.pics = Object.fromEntries(Object.entries(pics).map(([i, v]) => [`fullahead|${rows[i][0]}`, v])); return cards(d).map((x) => x.place?.at ?? null) }
+  const para = f('OP01-001', 'L', 'ゾロ', 1, 'パラレル'), base = f('OP01-001', 'L', 'ゾロ', 1)
+  assert.deepEqual(at([para]), [null]) // 言葉からは推測しない
+  assert.deepEqual(at([para], { 0: ['p2'] }), [[2]])
+  assert.deepEqual(at([para], { 0: [] }), [null]) // 公式に同じ絵が無い
+  assert.deepEqual(at([base], { 0: ['', 'r1'] }), [[0]]) // 再録も同じ絵なら、その弾のもの
+  const again = [...base]; again[9] = 'op02'
+  assert.deepEqual(at([again], { 0: ['', 'r1'] }), [[3]])
+  assert.deepEqual(at([para], { 0: ['p1', 'p2'] }), [[1, 2]])
   assert.deepEqual([0, 2, 3, 7].map(spot), ['1段目の左', '1段目の右', '2段目の左', '3段目の真ん中'])
+})
+test('写真の絵柄が店どうしで違えば、1枚にまとめない', () => {
+  const c = cloud([], [f('OP01-001', 'L', 'ゾロ', 500, 'パラレル')]), y = { v: 1, at: c.at, colors: {}, sets: [{ id: 'op01', name: '[OP01]', at: c.at, cards: [['7', 'OP01-001', 'P-L', 'ゾロ(パラレル)', 480, '1', 300]] }] }
+  const id = c.shops.fullahead.cards[0][0], n = (a, b) => cards({ ...c, pics: { [`fullahead|${id}`]: a, 'yuyutei|op01/7': b } }, y).length
+  assert.deepEqual([cards(c, y).length, n(['p1'], ['p1']), n(['p1'], ['p2']), n(['p1'], [])], [1, 1, 2, 1])
 })
 test('見せ方', () => {
   assert.deepEqual(all.map((x) => stockText(x.offers[0])), ['在庫あり', '売切', '残り2', ''])

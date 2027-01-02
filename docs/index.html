@@ -44,8 +44,8 @@ details{margin-top:6px}summary{min-height:32px;display:flex;align-items:center;c
 </header>
 <main><p id="note">価格を読んでいます…</p><ul id="list"></ul><button id="more" hidden>もっと見る</button></main>
 <script type="module">
-import { COLORS, SHOPS, cards, keepNumber, lastMove, moves, numberChoices, packs, pictureUrl, search, spot, stockText, unlock, when, yen } from './prices.js?v=8'
-const VERSION = 8
+import { COLORS, SHOPS, cards, keepNumber, lastMove, moves, numberChoices, packs, pictureUrl, search, spot, stockText, unlock, when, yen } from './prices.js?v=9'
+const VERSION = 9
 const BASE = 'https://raw.githubusercontent.com/kk1059greenapple-ops/onepiece-card-watch/'
 // クラウドの2店と、Macが読む遊々亭。別々に置いてあり、片方だけでも使える
 const DATA = new URLSearchParams(location.search).get('data') === 'local' ? ['./local/cloud.bin', './local/prices.bin'] : [`${BASE}prices-cloud/prices.bin`, `${BASE}prices/prices.bin`]
@@ -103,10 +103,10 @@ function item(x) {
     a.href = pictureUrl(x.no); a.target = '_blank'; a.rel = 'noopener noreferrer'
     li.append(a)
     if (x.place) {
-      const { at, total, sure } = x.place, box = el('div', 'pos'), map = el('div', 'map')
+      const { at, total } = x.place, box = el('div', 'pos'), map = el('div', 'map')
       map.setAttribute('aria-hidden', 'true')
       for (let i = 0; i < total; i++) map.append(el('i', at.includes(i) ? 'on' : ''))
-      const text = total === 1 ? '絵柄は1種類だけ' : at.length > 1 ? `${total}枚のうち ${at.map((i) => i + 1).join('・')}番目のどれか` : `${sure ? '' : 'たぶん '}${spot(at[0])}（${total}枚中${at[0] + 1}番目）`
+      const text = at.length > 1 ? `${total}枚のうち ${at.map((i) => i + 1).join('・')}番目のどれか（ほぼ同じ絵）` : `${spot(at[0])}（${total}枚中${at[0] + 1}番目）`
       box.append(map, el('span', '', text)); li.append(box)
     }
   }
